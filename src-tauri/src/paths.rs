@@ -55,8 +55,36 @@ pub fn original_wallpaper_path(dir: &Path) -> PathBuf {
     dir.join("original_wallpaper.json")
 }
 
+pub fn original_wallpaper_backup_path(dir: &Path) -> PathBuf {
+    dir.join("original_wallpaper_backup.jpg")
+}
+
 pub fn wallpapers_dir(dir: &Path) -> PathBuf {
     dir.join("wallpapers")
+}
+
+pub fn downloads_dir() -> Result<PathBuf, String> {
+    #[cfg(windows)]
+    {
+        if let Ok(profile) = std::env::var("USERPROFILE") {
+            let trimmed = profile.trim();
+            if !trimmed.is_empty() {
+                return Ok(PathBuf::from(trimmed).join("Downloads"));
+            }
+        }
+        Err("Não foi possível localizar a pasta Downloads.".to_string())
+    }
+
+    #[cfg(not(windows))]
+    {
+        if let Ok(home) = std::env::var("HOME") {
+            let trimmed = home.trim();
+            if !trimmed.is_empty() {
+                return Ok(PathBuf::from(trimmed).join("Downloads"));
+            }
+        }
+        Err("Não foi possível localizar a pasta Downloads.".to_string())
+    }
 }
 
 pub fn temp_task_xml_path(dir: &Path) -> PathBuf {

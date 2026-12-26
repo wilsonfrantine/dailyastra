@@ -1,5 +1,7 @@
 import {
+  DEFAULT_BLUR_BACKDROP_OPTIONS,
   DEFAULT_WALLPAPER_POLICY,
+  type BlurBackdropOptions,
   type DailyWallpaperPolicy,
   type WallpaperFitMode,
   type WallpaperPermissionState,
@@ -67,11 +69,65 @@ const VALID_PERMISSIONS: ReadonlySet<WallpaperPermissionState> = new Set([
 ]);
 
 const VALID_FIT_MODES: ReadonlySet<WallpaperFitMode> = new Set([
+  'blur',
   'fill',
   'fit',
   'stretch',
   'center',
 ]);
+
+function clampNumber(
+  value: unknown,
+  min: number,
+  max: number,
+  fallback: number,
+): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(value)));
+}
+
+function normalizeBlurBackdrop(
+  raw: Partial<BlurBackdropOptions> | undefined,
+): BlurBackdropOptions {
+  return {
+    featherPercent: clampNumber(
+      raw?.featherPercent,
+      0,
+      24,
+      DEFAULT_BLUR_BACKDROP_OPTIONS.featherPercent,
+    ),
+    blurAmount: clampNumber(
+      raw?.blurAmount,
+      0,
+      60,
+      DEFAULT_BLUR_BACKDROP_OPTIONS.blurAmount,
+    ),
+    backdropBrightness: clampNumber(
+      raw?.backdropBrightness,
+      0,
+      100,
+      DEFAULT_BLUR_BACKDROP_OPTIONS.backdropBrightness,
+    ),
+    zoom: clampNumber(
+      raw?.zoom,
+      100,
+      200,
+      DEFAULT_BLUR_BACKDROP_OPTIONS.zoom,
+    ),
+    positionX: clampNumber(
+      raw?.positionX,
+      -100,
+      100,
+      DEFAULT_BLUR_BACKDROP_OPTIONS.positionX,
+    ),
+    positionY: clampNumber(
+      raw?.positionY,
+      -100,
+      100,
+      DEFAULT_BLUR_BACKDROP_OPTIONS.positionY,
+    ),
+  };
+}
 
 export class DailyAstraStorage {
   private readonly storage: Storage | null;
@@ -251,6 +307,7 @@ export class DailyAstraStorage {
         typeof raw.lastAppliedTitle === 'string' ? raw.lastAppliedTitle : null,
       lastAppliedAt:
         typeof raw.lastAppliedAt === 'string' ? raw.lastAppliedAt : null,
+      blurBackdrop: normalizeBlurBackdrop(raw.blurBackdrop),
     };
   }
 
@@ -259,6 +316,7 @@ export class DailyAstraStorage {
       ...policy,
       autoUpdateDaily:
         policy.permission === 'granted' ? policy.autoUpdateDaily : false,
+      blurBackdrop: normalizeBlurBackdrop(policy.blurBackdrop),
     };
     safeWriteJson(this.storage, KEYS.wallpaperPolicy, normalized);
     return normalized;

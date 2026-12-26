@@ -6,8 +6,10 @@ use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
-use crate::paths::wallpapers_dir;
-use crate::policy::{current_iso_timestamp, save_policy, write_atomic, DailyWallpaperPolicy};
+use crate::paths::{downloads_dir, wallpapers_dir};
+use crate::policy::{
+    current_iso_timestamp, save_policy, write_atomic, BlurBackdropOptions, DailyWallpaperPolicy,
+};
 
 pub const MAX_RECENT_NON_FAVORITES: usize = 10;
 pub const MAX_DOWNLOAD_BYTES: u64 = 50 * 1024 * 1024;
@@ -111,10 +113,11 @@ pub fn fit_mode_registry_values(fit_mode: &str) -> (&'static str, &'static str) 
 
 pub fn extract_date_from_filename(name: &str) -> Option<&str> {
     let rest = name.strip_prefix("apod-")?;
-    let (date, ext) = rest.split_once('.')?;
+    let (stem, ext) = rest.split_once('.')?;
     if !KNOWN_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()) {
         return None;
     }
+    let date = stem.strip_suffix("-blur").unwrap_or(stem);
     if validate_date(date).is_ok() {
         Some(date)
     } else {
@@ -219,6 +222,199 @@ pub fn prune_wallpaper_cache(
     }
 }
 
+/// Compõe uma imagem 16:9 (ou resolução nativa do monitor) com fundo desfocado
+/// sobre preto + fotografia original inteira com Lanczos3, zoom, posição e feathering.
+pub fn compose_blur_wallpaper(
+    src_path: &Path,
+    dest_path: &Path,
+    canvas_w: u32,
+    canvas_h: u32,
+    options: &BlurBackdropOptions,
+) -> Result<(), String> {
+    use image::codecs::jpeg::JpegEncoder;
+    use image::imageops::{blur, resize, FilterType};
+    use image::{DynamicImage, Rgb, RgbImage, Rgba};
+
+    let src = image::open(src_path)
+        .map_err(|e| format!("Falha ao abrir imagem para composição: {e}"))?;
+    let src_rgba = src.to_rgba8();
+    let (src_w, src_h) = src_rgba.dimensions();
+    if src_w == 0 || src_h == 0 || canvas_w == 0 || canvas_h == 0 {
+        return Err("Dimensões de imagem inválidas.".to_string());
+    }
+
+    let feather_ratio = (options.feather_percent / 100.0).clamp(0.0, 0.24);
+    let blur_factor = options.blur_amount.clamp(0.0, 60.0);
+    let brightness = (options.backdrop_brightness / 100.0).clamp(0.0, 1.0);
+    let zoom_scale = (options.zoom / 100.0).clamp(1.0, 2.0);
+    let pos_x_ratio = (options.position_x / 100.0).clamp(-1.0, 1.0);
+    let pos_y_ratio = (options.position_y / 100.0).clamp(-1.0, 1.0);
+
+    // Base escura (#050507)
+    let mut canvas = RgbImage::from_pixel(canvas_w, canvas_h, Rgb([5, 5, 7]));
+
+    // 1) Fundo desfocado (em resolução reduzida para ser rápido e suave)
+    if brightness > 0.0 {
+        let cover_scale =
+            (canvas_w as f32 / src_w as f32).max(canvas_h as f32 / src_h as f32) * 1.18;
+        let bg_full_w = (src_w as f32 * cover_scale).round().max(1.0);
+        let bg_full_h = (src_h as f32 * cover_scale).round().max(1.0);
+        let bg_x = ((bg_full_w - canvas_w as f32) / 2.0).max(0.0);
+        let bg_y = ((bg_full_h - canvas_h as f32) / 2.0).max(0.0);
+
+        let work_scale = 0.25_f32;
+        let work_w = (bg_full_w * work_scale).round().max(1.0) as u32;
+        let work_h = (bg_full_h * work_scale).round().max(1.0) as u32;
+
+        let mut bg_work = resize(&src_rgba, work_w, work_h, FilterType::Triangle);
+        if blur_factor > 0.0 {
+            let sigma = (blur_factor * 0.45).max(0.5);
+            bg_work = blur(&bg_work, sigma);
+        }
+
+        // Leve realce de saturação (1.28) + brilho configurado pelo usuário
+        for px in bg_work.pixels_mut() {
+            let r = px.0[0] as f32 / 255.0;
+            let g = px.0[1] as f32 / 255.0;
+            let b = px.0[2] as f32 / 255.0;
+            let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            let sat = 1.28_f32;
+            let nr = ((luma + (r - luma) * sat) * brightness).clamp(0.0, 1.0);
+            let ng = ((luma + (g - luma) * sat) * brightness).clamp(0.0, 1.0);
+            let nb = ((luma + (b - luma) * sat) * brightness).clamp(0.0, 1.0);
+            *px = Rgba([
+                (nr * 255.0).round() as u8,
+                (ng * 255.0).round() as u8,
+                (nb * 255.0).round() as u8,
+                255,
+            ]);
+        }
+
+        let crop_x = (bg_x * work_scale).round() as u32;
+        let crop_y = (bg_y * work_scale).round() as u32;
+        let crop_w = ((canvas_w as f32 * work_scale).round().max(1.0) as u32)
+            .min(work_w.saturating_sub(crop_x));
+        let crop_h = ((canvas_h as f32 * work_scale).round().max(1.0) as u32)
+            .min(work_h.saturating_sub(crop_y));
+
+        if crop_w > 0 && crop_h > 0 {
+            let cropped = image::imageops::crop_imm(&bg_work, crop_x, crop_y, crop_w, crop_h)
+                .to_image();
+            let bg_final = resize(&cropped, canvas_w, canvas_h, FilterType::Triangle);
+            for (dst_px, bg_px) in canvas.pixels_mut().zip(bg_final.pixels()) {
+                *dst_px = Rgb([bg_px.0[0], bg_px.0[1], bg_px.0[2]]);
+            }
+        }
+    }
+
+    // 2) Foto original inteira com Lanczos3, zoom, posição e feathering suave
+    let contain_scale = (canvas_w as f32 / src_w as f32).min(canvas_h as f32 / src_h as f32);
+    let fg_w = (src_w as f32 * contain_scale * zoom_scale).round().max(1.0) as u32;
+    let fg_h = (src_h as f32 * contain_scale * zoom_scale).round().max(1.0) as u32;
+
+    let fg = resize(&src_rgba, fg_w, fg_h, FilterType::Lanczos3);
+
+    let extra_x = canvas_w as i32 - fg_w as i32;
+    let extra_y = canvas_h as i32 - fg_h as i32;
+    let fg_x = ((extra_x as f32 / 2.0) * (1.0 + pos_x_ratio)).round() as i32;
+    let fg_y = ((extra_y as f32 / 2.0) * (1.0 + pos_y_ratio)).round() as i32;
+
+    let has_side_margins = fg_w + 2 < canvas_w;
+    let has_vertical_margins = fg_h + 2 < canvas_h;
+
+    for fy in 0..fg_h {
+        let dy = fg_y + fy as i32;
+        if dy < 0 || dy >= canvas_h as i32 {
+            continue;
+        }
+        let mut alpha_y = 1.0_f32;
+        if has_vertical_margins && feather_ratio > 0.0 {
+            let t = fy as f32 / (fg_h.saturating_sub(1).max(1) as f32);
+            let edge = t.min(1.0 - t);
+            alpha_y = (edge / feather_ratio).clamp(0.0, 1.0);
+        }
+
+        for fx in 0..fg_w {
+            let dx = fg_x + fx as i32;
+            if dx < 0 || dx >= canvas_w as i32 {
+                continue;
+            }
+            let mut alpha_x = 1.0_f32;
+            if has_side_margins && feather_ratio > 0.0 {
+                let t = fx as f32 / (fg_w.saturating_sub(1).max(1) as f32);
+                let edge = t.min(1.0 - t);
+                alpha_x = (edge / feather_ratio).clamp(0.0, 1.0);
+            }
+
+            let src_px = fg.get_pixel(fx, fy);
+            let a = (src_px.0[3] as f32 / 255.0) * alpha_x * alpha_y;
+            let dst_px = canvas.get_pixel_mut(dx as u32, dy as u32);
+            let inv = 1.0 - a;
+            dst_px.0[0] = (src_px.0[0] as f32 * a + dst_px.0[0] as f32 * inv).round() as u8;
+            dst_px.0[1] = (src_px.0[1] as f32 * a + dst_px.0[1] as f32 * inv).round() as u8;
+            dst_px.0[2] = (src_px.0[2] as f32 * a + dst_px.0[2] as f32 * inv).round() as u8;
+        }
+    }
+
+    let mut out_bytes = Vec::new();
+    let encoder = JpegEncoder::new_with_quality(&mut out_bytes, 92);
+    DynamicImage::ImageRgb8(canvas)
+        .write_with_encoder(encoder)
+        .map_err(|e| format!("Falha ao codificar JPEG: {e}"))?;
+
+    write_atomic(dest_path, &out_bytes)
+}
+
+pub fn download_image_to_downloads(
+    url: &str,
+    date: &str,
+    blur_options: Option<&BlurBackdropOptions>,
+) -> Result<WallpaperApplyResponse, String> {
+    validate_date(date)?;
+    let trimmed = url.trim();
+    validate_image_url(trimmed)?;
+
+    let target_dir = downloads_dir()?;
+    fs::create_dir_all(&target_dir)
+        .map_err(|e| format!("Falha ao acessar pasta Downloads: {e}"))?;
+
+    if let Some(opts) = blur_options {
+        let mut normalized = opts.clone();
+        normalized.normalize();
+
+        let ext = infer_extension(trimmed);
+        let temp_src = std::env::temp_dir().join(format!(
+            "dailyastra-dl-{date}-{}.{ext}",
+            std::process::id()
+        ));
+        download_image(trimmed, &temp_src)?;
+
+        let filename = format!("dailyastra-{date}-wallpaper.jpg");
+        let dest = target_dir.join(&filename);
+        let (screen_w, screen_h) = os::get_primary_screen_size();
+        let compose_res = compose_blur_wallpaper(&temp_src, &dest, screen_w, screen_h, &normalized);
+        let _ = fs::remove_file(&temp_src);
+        compose_res?;
+
+        return Ok(WallpaperApplyResponse {
+            ok: true,
+            message: format!("Papel de parede salvo em Downloads: {filename}"),
+            saved_path: Some(dest.to_string_lossy().into_owned()),
+        });
+    }
+
+    let ext = infer_extension(trimmed);
+    let filename = format!("dailyastra-{date}.{ext}");
+    let dest = target_dir.join(&filename);
+    download_image(trimmed, &dest)?;
+
+    Ok(WallpaperApplyResponse {
+        ok: true,
+        message: format!("Imagem salva em Downloads: {filename}"),
+        saved_path: Some(dest.to_string_lossy().into_owned()),
+    })
+}
+
 pub fn apply_wallpaper_entry(
     data_dir: &Path,
     policy: &mut DailyWallpaperPolicy,
@@ -254,7 +450,7 @@ pub fn apply_wallpaper_entry(
     fs::create_dir_all(&cache_dir)
         .map_err(|e| format!("Falha ao preparar pasta de imagens: {e}"))?;
 
-    let target_path = if let Some(cached) = find_cached_wallpaper(&cache_dir, &request.date) {
+    let raw_target_path = if let Some(cached) = find_cached_wallpaper(&cache_dir, &request.date) {
         cached
     } else {
         let ext = infer_extension(chosen_url);
@@ -269,7 +465,23 @@ pub fn apply_wallpaper_entry(
         request.fit_mode.as_str()
     };
 
-    os::apply_os_wallpaper(data_dir, &target_path, fit_mode)?;
+    let (apply_path, os_fit_mode) = if fit_mode == "blur" {
+        let (screen_w, screen_h) = os::get_primary_screen_size();
+        let composed_path = cache_dir.join(format!("apod-{}-blur.jpg", request.date));
+        compose_blur_wallpaper(
+            &raw_target_path,
+            &composed_path,
+            screen_w,
+            screen_h,
+            &policy.blur_backdrop,
+        )?;
+        // A imagem composta já está na resolução exata da tela — usar "fill" sem corte.
+        (composed_path, "fill")
+    } else {
+        (raw_target_path.clone(), fit_mode)
+    };
+
+    os::apply_os_wallpaper(data_dir, &apply_path, os_fit_mode)?;
 
     policy.last_applied_date = Some(request.date.clone());
     policy.last_applied_title = Some(request.title.clone());
@@ -278,7 +490,7 @@ pub fn apply_wallpaper_entry(
 
     prune_wallpaper_cache(
         &cache_dir,
-        Some(&target_path),
+        Some(&apply_path),
         &policy.favorite_dates,
         MAX_RECENT_NON_FAVORITES,
     );
@@ -286,7 +498,7 @@ pub fn apply_wallpaper_entry(
     Ok(WallpaperApplyResponse {
         ok: true,
         message: "Papel de parede atualizado com sucesso!".to_string(),
-        saved_path: Some(target_path.to_string_lossy().into_owned()),
+        saved_path: Some(apply_path.to_string_lossy().into_owned()),
     })
 }
 
@@ -307,17 +519,27 @@ mod os {
         RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SPI_GETDESKWALLPAPER, SPI_SETDESKWALLPAPER,
-        SystemParametersInfoW,
+        GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE,
+        SPI_GETDESKWALLPAPER, SPI_SETDESKWALLPAPER, SystemParametersInfoW,
     };
 
     use super::fit_mode_registry_values;
-    use crate::paths::wallpapers_dir;
+    use crate::paths::{original_wallpaper_backup_path, wallpapers_dir};
     use crate::policy::{
         load_original_snapshot, save_original_snapshot_if_missing, OriginalWallpaperSnapshot,
     };
 
     const DESKTOP_SUBKEY: &str = "Control Panel\\Desktop";
+
+    pub fn get_primary_screen_size() -> (u32, u32) {
+        let w = unsafe { GetSystemMetrics(SM_CXSCREEN) };
+        let h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
+        if w >= 640 && h >= 480 {
+            (w as u32, h as u32)
+        } else {
+            (1920, 1080)
+        }
+    }
 
     fn to_wide(value: &str) -> Vec<u16> {
         OsStr::new(value)
@@ -457,16 +679,29 @@ mod os {
             wallpaper_path,
             wallpaper_style,
             tile_wallpaper,
+            backup_path: None,
         })
     }
 
+    fn normalize_win_path(p: &str) -> String {
+        let replaced = p.replace('/', "\\").to_ascii_lowercase();
+        replaced
+            .strip_prefix("\\\\?\\")
+            .unwrap_or(&replaced)
+            .to_string()
+    }
+
     fn is_inside_dir(candidate: &str, dir: &Path) -> bool {
-        let cand_norm = candidate.replace('/', "\\").to_ascii_lowercase();
-        let mut dir_norm = dir.to_string_lossy().replace('/', "\\").to_ascii_lowercase();
+        let cand_norm = normalize_win_path(candidate);
+        let mut dir_norm = normalize_win_path(&dir.to_string_lossy());
         if !dir_norm.ends_with('\\') {
             dir_norm.push('\\');
         }
         cand_norm.starts_with(&dir_norm)
+    }
+
+    fn is_transcoded_wallpaper(path_str: &str) -> bool {
+        normalize_win_path(path_str).contains("transcodedwallpaper")
     }
 
     fn set_wallpaper_path(path_str: &str) -> Result<(), String> {
@@ -487,8 +722,18 @@ mod os {
 
     pub fn apply_os_wallpaper(data_dir: &Path, image_path: &Path, fit_mode: &str) -> Result<(), String> {
         let cache_dir = wallpapers_dir(data_dir);
-        if let Some(snapshot) = capture_current_wallpaper_state() {
+        if let Some(mut snapshot) = capture_current_wallpaper_state() {
             if !is_inside_dir(&snapshot.wallpaper_path, &cache_dir) {
+                if !crate::paths::original_wallpaper_path(data_dir).exists()
+                    && !snapshot.wallpaper_path.trim().is_empty()
+                    && is_transcoded_wallpaper(&snapshot.wallpaper_path)
+                    && Path::new(&snapshot.wallpaper_path).is_file()
+                {
+                    let backup = original_wallpaper_backup_path(data_dir);
+                    if std::fs::copy(&snapshot.wallpaper_path, &backup).is_ok() {
+                        snapshot.backup_path = Some(backup.to_string_lossy().into_owned());
+                    }
+                }
                 let _ = save_original_snapshot_if_missing(data_dir, &snapshot);
             }
         }
@@ -509,8 +754,21 @@ mod os {
         let Some(original) = load_original_snapshot(data_dir) else {
             return;
         };
+
         let orig_path = original.wallpaper_path.trim();
+        // Se o original era o cache TranscodedWallpaper (que o Windows sobrescreve),
+        // devolve a cópia de segurança para o mesmo caminho antes do POSTUNINSTALL.
+        if let Some(ref backup_str) = original.backup_path {
+            let backup_path = Path::new(backup_str);
+            if !orig_path.is_empty() && is_transcoded_wallpaper(orig_path) && backup_path.is_file()
+            {
+                let _ = std::fs::copy(backup_path, orig_path);
+            }
+        }
+
         if !orig_path.is_empty() && !Path::new(orig_path).exists() {
+            let _ = set_desktop_style(&original.wallpaper_style, &original.tile_wallpaper);
+            let _ = set_wallpaper_path("");
             return;
         }
         let _ = set_desktop_style(&original.wallpaper_style, &original.tile_wallpaper);
@@ -521,6 +779,10 @@ mod os {
 #[cfg(not(windows))]
 mod os {
     use std::path::Path;
+
+    pub fn get_primary_screen_size() -> (u32, u32) {
+        (1920, 1080)
+    }
 
     pub fn apply_os_wallpaper(_data_dir: &Path, _image_path: &Path, _fit_mode: &str) -> Result<(), String> {
         Err("A aplicação nativa de papel de parede está disponível apenas no Windows.".to_string())
@@ -607,6 +869,32 @@ mod tests {
         // 04 e 05 foram removidas
         assert!(!dir.join("apod-2026-12-04.jpg").exists());
         assert!(!dir.join("apod-2026-12-05.jpg").exists());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn extracts_date_from_composed_blur_filename() {
+        assert_eq!(extract_date_from_filename("apod-2026-12-26-blur.jpg"), Some("2026-12-26"));
+        assert_eq!(extract_date_from_filename("apod-2026-12-26.png"), Some("2026-12-26"));
+        assert_eq!(extract_date_from_filename("apod-invalid-blur.jpg"), None);
+    }
+
+    #[test]
+    fn composes_blur_wallpaper_to_target_dimensions() {
+        let dir = make_temp_dir("compose");
+        let src_path = dir.join("src.png");
+        let dest_path = dir.join("out.jpg");
+
+        let img = image::RgbImage::from_pixel(400, 400, image::Rgb([120, 60, 180]));
+        img.save(&src_path).unwrap();
+
+        let opts = BlurBackdropOptions::default();
+        compose_blur_wallpaper(&src_path, &dest_path, 320, 180, &opts).unwrap();
+
+        let out = image::open(&dest_path).unwrap();
+        assert_eq!(out.width(), 320);
+        assert_eq!(out.height(), 180);
 
         let _ = fs::remove_dir_all(&dir);
     }

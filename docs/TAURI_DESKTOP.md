@@ -86,9 +86,15 @@ Mantém `favoriteDates` sincronizado com o backend Rust e executa a limpeza de c
 - **Retorno:** `void`
 
 ### 3.6 `wallpaper_apply`
-Executa fora da thread da UI (`spawn_blocking`): valida permissão, data (`YYYY-MM-DD`) e URL (`https://` em `nasa.gov`/`*.nasa.gov`), reutiliza arquivo local em cache quando disponível ou baixa com limite de 50 MB, salva snapshot do papel de parede original (na 1ª troca), ajusta `WallpaperStyle`/`TileWallpaper` em `HKCU\Control Panel\Desktop`, chama `SystemParametersInfoW` e executa a rotação de cache.
+Executa fora da thread da UI (`spawn_blocking`): valida permissão, data (`YYYY-MM-DD`) e URL (`https://` em `nasa.gov`/`*.nasa.gov`), reutiliza arquivo local em cache quando disponível ou baixa com limite de 50 MB, salva snapshot do papel de parede original (na 1ª troca, incluindo backup quando o original é `TranscodedWallpaper`), compõe a imagem com fundo desfocado + Lanczos3 quando `fitMode === "blur"`, ajusta `WallpaperStyle`/`TileWallpaper` em `HKCU\Control Panel\Desktop`, chama `SystemParametersInfoW` e executa a rotação de cache.
 
 - **Args:** `{ "request": WallpaperApplyRequest }`
+- **Retorno:** `{ "ok": boolean, "message": string, "savedPath"?: string }`
+
+### 3.7 `wallpaper_download_image`
+Baixa a imagem diretamente para `%USERPROFILE%\Downloads\` sem abrir nova guia nem depender de CORS. Quando `blurOptions` é enviado, gera a composição 16:9 (ou resolução nativa do monitor) com fundo desfocado, Lanczos3, zoom, posição e *feathering*.
+
+- **Args:** `{ "url": string, "date": string, "blurOptions"?: BlurBackdropOptions }`
 - **Retorno:** `{ "ok": boolean, "message": string, "savedPath"?: string }`
 
 ---

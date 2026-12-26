@@ -2,7 +2,31 @@ export type RuntimeTarget = 'web-pwa' | 'tauri-desktop';
 
 export type WallpaperPermissionState = 'granted' | 'prompt' | 'revoked';
 
-export type WallpaperFitMode = 'fill' | 'fit' | 'stretch' | 'center';
+export type WallpaperFitMode = 'blur' | 'fill' | 'fit' | 'stretch' | 'center';
+
+export interface BlurBackdropOptions {
+  /** Suavização das bordas em porcentagem (0 a 24). */
+  featherPercent: number;
+  /** Intensidade do desfoque do plano de fundo (0 a 60). */
+  blurAmount: number;
+  /** Brilho/opacidade do fundo sobre preto (0 = preto puro, 100 = cor total). */
+  backdropBrightness: number;
+  /** Zoom da imagem em porcentagem (100 a 200). */
+  zoom: number;
+  /** Posição horizontal da imagem (-100 = esquerda, 0 = centro, 100 = direita). */
+  positionX: number;
+  /** Posição vertical da imagem (-100 = topo, 0 = centro, 100 = base). */
+  positionY: number;
+}
+
+export const DEFAULT_BLUR_BACKDROP_OPTIONS: BlurBackdropOptions = {
+  featherPercent: 12,
+  blurAmount: 2,
+  backdropBrightness: 100,
+  zoom: 100,
+  positionX: 0,
+  positionY: 0,
+};
 
 export interface DailyWallpaperPolicy {
   permission: WallpaperPermissionState;
@@ -13,6 +37,7 @@ export interface DailyWallpaperPolicy {
   lastAppliedDate: string | null;
   lastAppliedTitle: string | null;
   lastAppliedAt: string | null;
+  blurBackdrop?: BlurBackdropOptions;
 }
 
 export interface WallpaperApplyRequest {

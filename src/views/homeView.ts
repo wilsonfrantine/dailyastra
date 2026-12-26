@@ -10,6 +10,7 @@ import {
   getTodayApodDate,
   shiftApodDate,
 } from '../utils/date';
+import { downloadApodImage } from '../utils/download';
 import {
   escapeHtml,
   isYouTubeOrVimeoEmbedUrl,
@@ -222,7 +223,7 @@ export async function renderHomeView(
           }
           ${
             downloadUrl && entry.media_type === 'image'
-              ? `<a class="btn btn-ghost" href="${escapeHtml(downloadUrl)}" target="_blank" rel="noopener noreferrer" download>${icon('download', 15)}<span>Baixar foto</span></a>`
+              ? `<button type="button" class="btn btn-ghost" data-action="download">${icon('download', 15)}<span>Baixar foto</span></button>`
               : ''
           }
           <button type="button" class="btn btn-ghost" data-action="translate" title="Traduzir para português">
@@ -299,6 +300,19 @@ export async function renderHomeView(
       .querySelector<HTMLButtonElement>('[data-action="wallpaper"]')
       ?.addEventListener('click', () => {
         navigateTo({ name: 'wallpaper', date: entry.date });
+      });
+
+    ctx.container
+      .querySelector<HTMLButtonElement>('[data-action="download"]')
+      ?.addEventListener('click', async (event) => {
+        if (!downloadUrl) return;
+        const btn = event.currentTarget as HTMLButtonElement;
+        btn.disabled = true;
+        try {
+          await downloadApodImage(downloadUrl, entry.date);
+        } finally {
+          btn.disabled = false;
+        }
       });
 
     ctx.container

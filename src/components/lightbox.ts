@@ -1,5 +1,6 @@
 import { navigateTo } from '../router';
 import { formatDatePtBr } from '../utils/date';
+import { downloadApodImage } from '../utils/download';
 import { escapeHtml, sanitizeHttpUrl } from '../utils/html';
 import { icon } from './icons';
 
@@ -46,10 +47,10 @@ export class Lightbox {
             ${icon('frame', 15)}
             <span>Papel de parede</span>
           </button>
-          <a class="btn btn-sm" href="${escapeHtml(safeImg)}" target="_blank" rel="noopener noreferrer">
-            ${icon('external', 15)}
-            <span>Abrir original</span>
-          </a>
+          <button type="button" class="btn btn-sm" data-action="download">
+            ${icon('download', 15)}
+            <span>Baixar</span>
+          </button>
           <button type="button" class="icon-btn" data-action="close" aria-label="Fechar">
             ${icon('x', 19)}
           </button>
@@ -69,6 +70,18 @@ export class Lightbox {
       ?.addEventListener('click', () => {
         this.close();
         navigateTo({ name: 'wallpaper', date: payload.date });
+      });
+
+    this.root
+      .querySelector<HTMLButtonElement>('[data-action="download"]')
+      ?.addEventListener('click', async (event) => {
+        const btn = event.currentTarget as HTMLButtonElement;
+        btn.disabled = true;
+        try {
+          await downloadApodImage(safeImg, payload.date);
+        } finally {
+          btn.disabled = false;
+        }
       });
 
     this.root

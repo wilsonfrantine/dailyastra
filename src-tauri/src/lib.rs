@@ -6,11 +6,13 @@ pub mod sync;
 pub mod wallpaper;
 
 use paths::{data_dir, wallpapers_dir};
-use policy::{load_policy, normalize_favorite_dates, save_policy, DailyWallpaperPolicy};
+use policy::{
+    load_policy, normalize_favorite_dates, save_policy, BlurBackdropOptions, DailyWallpaperPolicy,
+};
 use scheduler::sync_scheduled_task;
 use wallpaper::{
-    apply_wallpaper_entry, prune_wallpaper_cache, WallpaperApplyRequest, WallpaperApplyResponse,
-    MAX_RECENT_NON_FAVORITES,
+    apply_wallpaper_entry, download_image_to_downloads, prune_wallpaper_cache,
+    WallpaperApplyRequest, WallpaperApplyResponse, MAX_RECENT_NON_FAVORITES,
 };
 
 #[tauri::command]
@@ -87,6 +89,19 @@ async fn wallpaper_apply(request: WallpaperApplyRequest) -> Result<WallpaperAppl
     .map_err(|e| format!("Falha interna ao aplicar papel de parede: {e}"))?
 }
 
+#[tauri::command]
+async fn wallpaper_download_image(
+    url: String,
+    date: String,
+    blur_options: Option<BlurBackdropOptions>,
+) -> Result<WallpaperApplyResponse, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        download_image_to_downloads(&url, &date, blur_options.as_ref())
+    })
+    .await
+    .map_err(|e| format!("Falha interna ao baixar imagem: {e}"))?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -97,6 +112,7 @@ pub fn run() {
             wallpaper_sync_daily_policy,
             wallpaper_sync_favorites,
             wallpaper_apply,
+            wallpaper_download_image,
         ])
         .run(tauri::generate_context!())
         .expect("erro ao executar o aplicativo DailyAstra");

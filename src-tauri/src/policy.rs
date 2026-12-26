@@ -19,7 +19,88 @@ fn default_fit_mode() -> String {
     "fill".to_string()
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+fn default_feather() -> f32 {
+    12.0
+}
+
+fn default_blur_amount() -> f32 {
+    2.0
+}
+
+fn default_backdrop_brightness() -> f32 {
+    100.0
+}
+
+fn default_zoom() -> f32 {
+    100.0
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BlurBackdropOptions {
+    #[serde(default = "default_feather")]
+    pub feather_percent: f32,
+    #[serde(default = "default_blur_amount")]
+    pub blur_amount: f32,
+    #[serde(default = "default_backdrop_brightness")]
+    pub backdrop_brightness: f32,
+    #[serde(default = "default_zoom")]
+    pub zoom: f32,
+    #[serde(default)]
+    pub position_x: f32,
+    #[serde(default)]
+    pub position_y: f32,
+}
+
+impl Default for BlurBackdropOptions {
+    fn default() -> Self {
+        Self {
+            feather_percent: default_feather(),
+            blur_amount: default_blur_amount(),
+            backdrop_brightness: default_backdrop_brightness(),
+            zoom: default_zoom(),
+            position_x: 0.0,
+            position_y: 0.0,
+        }
+    }
+}
+
+impl BlurBackdropOptions {
+    pub fn normalize(&mut self) {
+        self.feather_percent = if self.feather_percent.is_finite() {
+            self.feather_percent.clamp(0.0, 24.0)
+        } else {
+            default_feather()
+        };
+        self.blur_amount = if self.blur_amount.is_finite() {
+            self.blur_amount.clamp(0.0, 60.0)
+        } else {
+            default_blur_amount()
+        };
+        self.backdrop_brightness = if self.backdrop_brightness.is_finite() {
+            self.backdrop_brightness.clamp(0.0, 100.0)
+        } else {
+            default_backdrop_brightness()
+        };
+        self.zoom = if self.zoom.is_finite() {
+            self.zoom.clamp(100.0, 200.0)
+        } else {
+            default_zoom()
+        };
+        self.position_x = if self.position_x.is_finite() {
+            self.position_x.clamp(-100.0, 100.0)
+        } else {
+            0.0
+        };
+        self.position_y = if self.position_y.is_finite() {
+            self.position_y.clamp(-100.0, 100.0)
+        } else {
+            0.0
+        };
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct DailyWallpaperPolicy {
     #[serde(default = "default_permission")]
@@ -40,6 +121,8 @@ pub struct DailyWallpaperPolicy {
     pub last_applied_at: Option<String>,
     #[serde(default)]
     pub favorite_dates: Vec<String>,
+    #[serde(default)]
+    pub blur_backdrop: BlurBackdropOptions,
 }
 
 impl Default for DailyWallpaperPolicy {
@@ -54,6 +137,7 @@ impl Default for DailyWallpaperPolicy {
             last_applied_title: None,
             last_applied_at: None,
             favorite_dates: Vec::new(),
+            blur_backdrop: BlurBackdropOptions::default(),
         }
     }
 }
@@ -71,6 +155,7 @@ impl DailyWallpaperPolicy {
         }
 
         self.fit_mode = match self.fit_mode.as_str() {
+            "blur" => "blur".to_string(),
             "fit" => "fit".to_string(),
             "stretch" => "stretch".to_string(),
             "center" => "center".to_string(),
@@ -78,6 +163,7 @@ impl DailyWallpaperPolicy {
         };
 
         self.favorite_dates = normalize_favorite_dates(&self.favorite_dates);
+        self.blur_backdrop.normalize();
     }
 }
 
@@ -87,6 +173,8 @@ pub struct OriginalWallpaperSnapshot {
     pub wallpaper_path: String,
     pub wallpaper_style: String,
     pub tile_wallpaper: String,
+    #[serde(default)]
+    pub backup_path: Option<String>,
 }
 
 pub fn normalize_favorite_dates(dates: &[String]) -> Vec<String> {

@@ -5,7 +5,11 @@
   ${If} $UpdateMode <> 1
     ; Restaura o papel de parede/estilo original (se ainda for do DailyAstra)
     ; e remove a tarefa agendada DailyAstraDailySync antes de apagar o executável.
-    nsExec::ExecToLog '"$INSTDIR\${MAINBINARYNAME}.exe" --uninstall-cleanup'
+    ${If} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+      nsExec::ExecToLog '"$INSTDIR\${MAINBINARYNAME}.exe" --uninstall-cleanup'
+    ${ElseIf} ${FileExists} "$INSTDIR\dailyastra.exe"
+      nsExec::ExecToLog '"$INSTDIR\dailyastra.exe" --uninstall-cleanup'
+    ${EndIf}
     ; Fallback defensivo caso o executável não consiga remover a tarefa.
     nsExec::ExecToLog 'schtasks /Delete /TN "DailyAstraDailySync" /F'
   ${EndIf}

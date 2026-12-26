@@ -642,6 +642,9 @@ select {
   border-radius: 9px;
   overflow: hidden;
   background: #050507;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .monitor-screen img {
@@ -650,11 +653,129 @@ select {
   display: block;
 }
 
+.monitor-screen img.monitor-blur-bg {
+  position: absolute;
+  inset: 0;
+  object-fit: cover;
+  transform: scale(1.18);
+  filter: blur(var(--blur-px, 2px)) saturate(1.28)
+    brightness(var(--bg-brightness, 1));
+  pointer-events: none;
+}
+
+.monitor-screen img.monitor-blur-fg {
+  position: relative;
+  z-index: 1;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.blur-controls {
+  margin-top: 0.75rem;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  padding: 0.65rem 0.9rem;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.blur-controls > summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+  user-select: none;
+}
+
+.blur-controls > summary::-webkit-details-marker {
+  display: none;
+}
+
+.blur-controls[open] > summary {
+  color: var(--text-primary);
+  margin-bottom: 0.8rem;
+}
+
+.blur-slider-grid {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.blur-slider-row {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.blur-slider-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.blur-slider-head span:last-child {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.blur-slider-row input[type='range'] {
+  width: 100%;
+  accent-color: var(--accent, #d9b97c);
+  cursor: pointer;
+}
+
+.blur-controls-footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 0.65rem;
+}
+
+.monitor-screen img.monitor-blur-fg.feather-x {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    black var(--feather-x, 10%),
+    black calc(100% - var(--feather-x, 10%)),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    black var(--feather-x, 10%),
+    black calc(100% - var(--feather-x, 10%)),
+    transparent 100%
+  );
+}
+
+.monitor-screen img.monitor-blur-fg.feather-y {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    black var(--feather-y, 10%),
+    black calc(100% - var(--feather-y, 10%)),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    black var(--feather-y, 10%),
+    black calc(100% - var(--feather-y, 10%)),
+    transparent 100%
+  );
+}
+
 .monitor-taskbar {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
+  z-index: 2;
   height: 20px;
   background: rgba(9, 9, 11, 0.65);
   backdrop-filter: blur(8px);
