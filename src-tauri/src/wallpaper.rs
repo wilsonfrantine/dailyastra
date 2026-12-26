@@ -1,0 +1,613 @@
+use std::collections::HashSet;
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use serde::{Deserialize, Serialize};
+
+use crate::paths::wallpapers_dir;
+use crate::policy::{current_iso_timestamp, save_policy, write_atomic, DailyWallpaperPolicy};
+
+pub const MAX_RECENT_NON_FAVORITES: usize = 10;
+pub const MAX_DOWNLOAD_BYTES: u64 = 50 * 1024 * 1024;
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30);
+const KNOWN_EXTENSIONS: [&str; 4] = ["jpg", "png", "webp", "bmp"];
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WallpaperApplyRequest {
+    pub date: String,
+    pub title: String,
+    pub image_url: String,
+    #[serde(default)]
+    pub hd_url: Option<String>,
+    pub fit_mode: String,
+    pub media_type: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WallpaperApplyResponse {
+    pub ok: bool,
+    pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub saved_path: Option<String>,
+}
+
+/// Valida estritamente o formato `YYYY-MM-DD` (evita path traversal e nomes inválidos).
+pub fn validate_date(date: &str) -> Result<(), String> {
+    let bytes = date.as_bytes();
+    if bytes.len() != 10 {
+        return Err("Data inválida: esperado formato YYYY-MM-DD.".to_string());
+    }
+    for (idx, &b) in bytes.iter().enumerate() {
+        let is_sep = idx == 4 || idx == 7;
+        if is_sep {
+            if b != b'-' {
+                return Err("Data inválida: separador esperado '-'.".to_string());
+            }
+        } else if !b.is_ascii_digit() {
+            return Err("Data inválida: apenas dígitos são permitidos.".to_string());
+        }
+    }
+    let month: u32 = date[5..7].parse().unwrap_or(0);
+    let day: u32 = date[8..10].parse().unwrap_or(0);
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return Err("Data fora do intervalo válido.".to_string());
+    }
+    Ok(())
+}
+
+/// Aceita apenas URLs `https://` de domínios da NASA (`nasa.gov` ou `*.nasa.gov`).
+pub fn validate_image_url(url: &str) -> Result<(), String> {
+    let trimmed = url.trim();
+    if trimmed.is_empty() || trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("Endereço de imagem inválido.".to_string());
+    }
+    let rest = trimmed
+        .strip_prefix("https://")
+        .ok_or_else(|| "Apenas imagens via HTTPS são permitidas.".to_string())?;
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() || authority.contains('@') {
+        return Err("Host de imagem inválido.".to_string());
+    }
+    let host = authority
+        .split(':')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let allowed = host == "nasa.gov" || host.ends_with(".nasa.gov");
+    if !allowed {
+        return Err(format!("Domínio não permitido para papel de parede: '{host}'."));
+    }
+    Ok(())
+}
+
+pub fn infer_extension(url: &str) -> &'static str {
+    let without_query = url.split(['?', '#']).next().unwrap_or(url);
+    let ext = without_query
+        .rsplit('.')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "png" => "png",
+        "webp" => "webp",
+        "bmp" => "bmp",
+        "jpeg" | "jpg" => "jpg",
+        _ => "jpg",
+    }
+}
+
+pub fn fit_mode_registry_values(fit_mode: &str) -> (&'static str, &'static str) {
+    match fit_mode {
+        "fit" => ("6", "0"),
+        "stretch" => ("2", "0"),
+        "center" => ("0", "0"),
+        _ => ("10", "0"), // fill
+    }
+}
+
+pub fn extract_date_from_filename(name: &str) -> Option<&str> {
+    let rest = name.strip_prefix("apod-")?;
+    let (date, ext) = rest.split_once('.')?;
+    if !KNOWN_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()) {
+        return None;
+    }
+    if validate_date(date).is_ok() {
+        Some(date)
+    } else {
+        None
+    }
+}
+
+fn find_cached_wallpaper(dir: &Path, date: &str) -> Option<PathBuf> {
+    for ext in KNOWN_EXTENSIONS {
+        let candidate = dir.join(format!("apod-{date}.{ext}"));
+        if let Ok(meta) = fs::metadata(&candidate) {
+            if meta.is_file() && meta.len() > 0 {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+fn download_image(url: &str, dest_path: &Path) -> Result<(), String> {
+    let agent = ureq::AgentBuilder::new()
+        .timeout(DOWNLOAD_TIMEOUT)
+        .user_agent("DailyAstra/0.1 (Windows Desktop)")
+        .build();
+
+    let response = agent
+        .get(url)
+        .call()
+        .map_err(|e| format!("Falha ao baixar imagem da NASA: {e}"))?;
+
+    let mut reader = response.into_reader().take(MAX_DOWNLOAD_BYTES + 1);
+    let mut bytes = Vec::new();
+    reader
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("Falha ao ler dados da imagem: {e}"))?;
+
+    if bytes.is_empty() {
+        return Err("A imagem recebida está vazia.".to_string());
+    }
+    if bytes.len() as u64 > MAX_DOWNLOAD_BYTES {
+        return Err("A imagem excede o limite máximo permitido (50 MB).".to_string());
+    }
+
+    write_atomic(dest_path, &bytes)
+}
+
+/// Remove imagens antigas que não sejam:
+/// 1) a imagem ativa atual;
+/// 2) qualquer data presente em `favorite_dates`;
+/// 3) até `max_recent` (10) imagens não-favoritas mais recentes (por data no nome, desempate por mtime).
+pub fn prune_wallpaper_cache(
+    cache_dir: &Path,
+    active_path: Option<&Path>,
+    favorite_dates: &[String],
+    max_recent: usize,
+) {
+    let Ok(entries) = fs::read_dir(cache_dir) else {
+        return;
+    };
+
+    let fav_set: HashSet<&str> = favorite_dates.iter().map(|s| s.as_str()).collect();
+    let active_norm = active_path.map(|p| {
+        p.file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase()
+    });
+
+    let mut candidates: Vec<(String, SystemTime, PathBuf)> = Vec::new();
+
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if let Some(ref active_name) = active_norm {
+            if !active_name.is_empty() && name.to_ascii_lowercase() == *active_name {
+                continue;
+            }
+        }
+        let Some(date) = extract_date_from_filename(name) else {
+            continue;
+        };
+        if fav_set.contains(date) {
+            continue;
+        }
+        let modified = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .unwrap_or(SystemTime::UNIX_EPOCH);
+        candidates.push((date.to_string(), modified, path));
+    }
+
+    // Mais recentes primeiro (data descendente, depois mtime descendente)
+    candidates.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+
+    for (_, _, stale_path) in candidates.into_iter().skip(max_recent) {
+        let _ = fs::remove_file(stale_path);
+    }
+}
+
+pub fn apply_wallpaper_entry(
+    data_dir: &Path,
+    policy: &mut DailyWallpaperPolicy,
+    request: &WallpaperApplyRequest,
+) -> Result<WallpaperApplyResponse, String> {
+    if policy.permission != "granted" {
+        return Ok(WallpaperApplyResponse {
+            ok: false,
+            message: "Autorize a troca de papel de parede antes de aplicar.".to_string(),
+            saved_path: None,
+        });
+    }
+
+    if request.media_type == "video" {
+        return Ok(WallpaperApplyResponse {
+            ok: false,
+            message: "A publicação deste dia é um vídeo. Escolha uma fotografia salva.".to_string(),
+            saved_path: None,
+        });
+    }
+
+    validate_date(&request.date)?;
+
+    let chosen_url = if policy.prefer_hd {
+        request.hd_url.as_deref().unwrap_or(&request.image_url)
+    } else {
+        &request.image_url
+    };
+    let chosen_url = chosen_url.trim();
+    validate_image_url(chosen_url)?;
+
+    let cache_dir = wallpapers_dir(data_dir);
+    fs::create_dir_all(&cache_dir)
+        .map_err(|e| format!("Falha ao preparar pasta de imagens: {e}"))?;
+
+    let target_path = if let Some(cached) = find_cached_wallpaper(&cache_dir, &request.date) {
+        cached
+    } else {
+        let ext = infer_extension(chosen_url);
+        let dest = cache_dir.join(format!("apod-{}.{ext}", request.date));
+        download_image(chosen_url, &dest)?;
+        dest
+    };
+
+    let fit_mode = if request.fit_mode.trim().is_empty() {
+        policy.fit_mode.as_str()
+    } else {
+        request.fit_mode.as_str()
+    };
+
+    os::apply_os_wallpaper(data_dir, &target_path, fit_mode)?;
+
+    policy.last_applied_date = Some(request.date.clone());
+    policy.last_applied_title = Some(request.title.clone());
+    policy.last_applied_at = Some(current_iso_timestamp());
+    save_policy(data_dir, policy)?;
+
+    prune_wallpaper_cache(
+        &cache_dir,
+        Some(&target_path),
+        &policy.favorite_dates,
+        MAX_RECENT_NON_FAVORITES,
+    );
+
+    Ok(WallpaperApplyResponse {
+        ok: true,
+        message: "Papel de parede atualizado com sucesso!".to_string(),
+        saved_path: Some(target_path.to_string_lossy().into_owned()),
+    })
+}
+
+pub fn restore_original_wallpaper_if_ours(data_dir: &Path) {
+    os::restore_original_wallpaper_if_ours(data_dir);
+}
+
+#[cfg(windows)]
+mod os {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use std::path::Path;
+    use std::ptr;
+
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::System::Registry::{
+        HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE, REG_SZ, REG_VALUE_TYPE, RegCloseKey,
+        RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SPI_GETDESKWALLPAPER, SPI_SETDESKWALLPAPER,
+        SystemParametersInfoW,
+    };
+
+    use super::fit_mode_registry_values;
+    use crate::paths::wallpapers_dir;
+    use crate::policy::{
+        load_original_snapshot, save_original_snapshot_if_missing, OriginalWallpaperSnapshot,
+    };
+
+    const DESKTOP_SUBKEY: &str = "Control Panel\\Desktop";
+
+    fn to_wide(value: &str) -> Vec<u16> {
+        OsStr::new(value)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
+    }
+
+    fn read_reg_string(key: HKEY, name: &str) -> Option<String> {
+        let name_w = to_wide(name);
+        let mut reg_type: REG_VALUE_TYPE = 0;
+        let mut size: u32 = 0;
+
+        let status = unsafe {
+            RegQueryValueExW(
+                key,
+                name_w.as_ptr(),
+                ptr::null(),
+                &mut reg_type,
+                ptr::null_mut(),
+                &mut size,
+            )
+        };
+        if status != ERROR_SUCCESS || size == 0 || reg_type != REG_SZ {
+            return None;
+        }
+
+        let mut buf = vec![0u16; (size as usize / 2) + 1];
+        let mut out_size = (buf.len() * 2) as u32;
+        let status = unsafe {
+            RegQueryValueExW(
+                key,
+                name_w.as_ptr(),
+                ptr::null(),
+                &mut reg_type,
+                buf.as_mut_ptr() as *mut u8,
+                &mut out_size,
+            )
+        };
+        if status != ERROR_SUCCESS {
+            return None;
+        }
+
+        let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        Some(String::from_utf16_lossy(&buf[..len]))
+    }
+
+    fn write_reg_string(key: HKEY, name: &str, value: &str) -> Result<(), String> {
+        let name_w = to_wide(name);
+        let value_w = to_wide(value);
+        let byte_len = (value_w.len() * 2) as u32;
+        let status = unsafe {
+            RegSetValueExW(
+                key,
+                name_w.as_ptr(),
+                0,
+                REG_SZ,
+                value_w.as_ptr() as *const u8,
+                byte_len,
+            )
+        };
+        if status != ERROR_SUCCESS {
+            return Err(format!("Falha ao gravar registro '{name}' (código {status})."));
+        }
+        Ok(())
+    }
+
+    fn get_current_wallpaper_path() -> Option<String> {
+        let mut buf = [0u16; 1024];
+        let ok = unsafe {
+            SystemParametersInfoW(
+                SPI_GETDESKWALLPAPER,
+                buf.len() as u32,
+                buf.as_mut_ptr() as *mut _,
+                0,
+            )
+        };
+        if ok == 0 {
+            return None;
+        }
+        let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        Some(String::from_utf16_lossy(&buf[..len]))
+    }
+
+    fn set_desktop_style(style: &str, tile: &str) -> Result<(), String> {
+        let subkey_w = to_wide(DESKTOP_SUBKEY);
+        let mut key: HKEY = ptr::null_mut();
+        let status = unsafe {
+            RegOpenKeyExW(
+                HKEY_CURRENT_USER,
+                subkey_w.as_ptr(),
+                0,
+                KEY_SET_VALUE,
+                &mut key,
+            )
+        };
+        if status != ERROR_SUCCESS {
+            return Err(format!(
+                "Falha ao abrir registro do desktop (código {status})."
+            ));
+        }
+
+        let res = write_reg_string(key, "WallpaperStyle", style)
+            .and_then(|()| write_reg_string(key, "TileWallpaper", tile));
+
+        unsafe {
+            RegCloseKey(key);
+        }
+        res
+    }
+
+    fn capture_current_wallpaper_state() -> Option<OriginalWallpaperSnapshot> {
+        let wallpaper_path = get_current_wallpaper_path().unwrap_or_default();
+        let subkey_w = to_wide(DESKTOP_SUBKEY);
+        let mut key: HKEY = ptr::null_mut();
+        let status = unsafe {
+            RegOpenKeyExW(
+                HKEY_CURRENT_USER,
+                subkey_w.as_ptr(),
+                0,
+                KEY_READ,
+                &mut key,
+            )
+        };
+        let (wallpaper_style, tile_wallpaper) = if status == ERROR_SUCCESS {
+            let style = read_reg_string(key, "WallpaperStyle").unwrap_or_else(|| "10".to_string());
+            let tile = read_reg_string(key, "TileWallpaper").unwrap_or_else(|| "0".to_string());
+            unsafe {
+                RegCloseKey(key);
+            }
+            (style, tile)
+        } else {
+            ("10".to_string(), "0".to_string())
+        };
+
+        Some(OriginalWallpaperSnapshot {
+            wallpaper_path,
+            wallpaper_style,
+            tile_wallpaper,
+        })
+    }
+
+    fn is_inside_dir(candidate: &str, dir: &Path) -> bool {
+        let cand_norm = candidate.replace('/', "\\").to_ascii_lowercase();
+        let mut dir_norm = dir.to_string_lossy().replace('/', "\\").to_ascii_lowercase();
+        if !dir_norm.ends_with('\\') {
+            dir_norm.push('\\');
+        }
+        cand_norm.starts_with(&dir_norm)
+    }
+
+    fn set_wallpaper_path(path_str: &str) -> Result<(), String> {
+        let wide = to_wide(path_str);
+        let ok = unsafe {
+            SystemParametersInfoW(
+                SPI_SETDESKWALLPAPER,
+                0,
+                wide.as_ptr() as *mut _,
+                SPIF_UPDATEINIFILE | SPIF_SENDCHANGE,
+            )
+        };
+        if ok == 0 {
+            return Err("SystemParametersInfoW falhou ao atualizar o papel de parede.".to_string());
+        }
+        Ok(())
+    }
+
+    pub fn apply_os_wallpaper(data_dir: &Path, image_path: &Path, fit_mode: &str) -> Result<(), String> {
+        let cache_dir = wallpapers_dir(data_dir);
+        if let Some(snapshot) = capture_current_wallpaper_state() {
+            if !is_inside_dir(&snapshot.wallpaper_path, &cache_dir) {
+                let _ = save_original_snapshot_if_missing(data_dir, &snapshot);
+            }
+        }
+
+        let (style, tile) = fit_mode_registry_values(fit_mode);
+        set_desktop_style(style, tile)?;
+        set_wallpaper_path(&image_path.to_string_lossy())
+    }
+
+    pub fn restore_original_wallpaper_if_ours(data_dir: &Path) {
+        let cache_dir = wallpapers_dir(data_dir);
+        let Some(current) = get_current_wallpaper_path() else {
+            return;
+        };
+        if !is_inside_dir(&current, &cache_dir) {
+            return;
+        }
+        let Some(original) = load_original_snapshot(data_dir) else {
+            return;
+        };
+        let orig_path = original.wallpaper_path.trim();
+        if !orig_path.is_empty() && !Path::new(orig_path).exists() {
+            return;
+        }
+        let _ = set_desktop_style(&original.wallpaper_style, &original.tile_wallpaper);
+        let _ = set_wallpaper_path(orig_path);
+    }
+}
+
+#[cfg(not(windows))]
+mod os {
+    use std::path::Path;
+
+    pub fn apply_os_wallpaper(_data_dir: &Path, _image_path: &Path, _fit_mode: &str) -> Result<(), String> {
+        Err("A aplicação nativa de papel de parede está disponível apenas no Windows.".to_string())
+    }
+
+    pub fn restore_original_wallpaper_if_ours(_data_dir: &Path) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_temp_dir(label: &str) -> PathBuf {
+        let unique = format!(
+            "dailyastra-test-{label}-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        );
+        let path = std::env::temp_dir().join(unique);
+        fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    #[test]
+    fn validates_date_strictly() {
+        assert!(validate_date("2026-12-26").is_ok());
+        assert!(validate_date("1995-06-16").is_ok());
+        assert!(validate_date("../2026-12").is_err());
+        assert!(validate_date("2026-13-01").is_err());
+        assert!(validate_date("2026-00-10").is_err());
+        assert!(validate_date("2026-12-32").is_err());
+        assert!(validate_date("2026/12/26").is_err());
+    }
+
+    #[test]
+    fn validates_https_nasa_urls_only() {
+        assert!(validate_image_url("https://apod.nasa.gov/apod/image/2612/foo.jpg").is_ok());
+        assert!(validate_image_url("https://assets.science.nasa.gov/dynamicimage/x.png").is_ok());
+        assert!(validate_image_url("https://nasa.gov/img.jpg").is_ok());
+        assert!(validate_image_url("http://apod.nasa.gov/apod/image/foo.jpg").is_err());
+        assert!(validate_image_url("https://evilnasa.gov/foo.jpg").is_err());
+        assert!(validate_image_url("https://nasa.gov.evil.com/foo.jpg").is_err());
+        assert!(validate_image_url("https://user@apod.nasa.gov/foo.jpg").is_err());
+        assert!(validate_image_url("file:///etc/passwd").is_err());
+    }
+
+    #[test]
+    fn maps_fit_modes() {
+        assert_eq!(fit_mode_registry_values("fill"), ("10", "0"));
+        assert_eq!(fit_mode_registry_values("fit"), ("6", "0"));
+        assert_eq!(fit_mode_registry_values("stretch"), ("2", "0"));
+        assert_eq!(fit_mode_registry_values("center"), ("0", "0"));
+        assert_eq!(fit_mode_registry_values("unknown"), ("10", "0"));
+    }
+
+    #[test]
+    fn prunes_cache_keeping_active_favorites_and_ten_recent() {
+        let dir = make_temp_dir("prune");
+        // 15 datas distintas: 2026-12-01 .. 2026-12-15
+        for day in 1..=15 {
+            let file = dir.join(format!("apod-2026-12-{day:02}.jpg"));
+            fs::write(&file, b"img").unwrap();
+        }
+        // Favorita antiga + ativa
+        let fav_dates = vec!["2026-12-01".to_string(), "2026-12-02".to_string()];
+        let active = dir.join("apod-2026-12-03.jpg");
+
+        prune_wallpaper_cache(&dir, Some(&active), &fav_dates, 10);
+
+        // Favoritas e ativa continuam salvas
+        assert!(dir.join("apod-2026-12-01.jpg").exists());
+        assert!(dir.join("apod-2026-12-02.jpg").exists());
+        assert!(dir.join("apod-2026-12-03.jpg").exists());
+        // 10 não-favoritas mais recentes (06..15) continuam salvas
+        for day in 6..=15 {
+            assert!(
+                dir.join(format!("apod-2026-12-{day:02}.jpg")).exists(),
+                "expected day {day} to be kept"
+            );
+        }
+        // 04 e 05 foram removidas
+        assert!(!dir.join("apod-2026-12-04.jpg").exists());
+        assert!(!dir.join("apod-2026-12-05.jpg").exists());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
