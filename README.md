@@ -70,3 +70,7 @@ npm run icons      # Regenera ícones PWA (public/icons/) e Tauri (src-tauri/ico
 - [`docs/UX_PHILOSOPHY.md`](docs/UX_PHILOSOPHY.md) — princípios de interface e linguagem humana.
 - [`docs/TAURI_DESKTOP.md`](docs/TAURI_DESKTOP.md) — arquitetura desktop, contrato IPC (`wallpaper_*`), retenção e hooks NSIS.
 - [`ROADMAP.md`](ROADMAP.md) — próximos passos e ideias futuras.
+
+## Licença
+
+Código licenciado sob [MIT](LICENSE). As imagens e textos do **Astronomy Picture of the Day** pertencem à NASA e aos respectivos autores creditados em cada publicação.
