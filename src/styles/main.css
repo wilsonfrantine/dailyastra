@@ -99,6 +99,15 @@ select {
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   border-bottom: 1px solid var(--hairline);
+  transition:
+    transform 0.28s cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 0.28s ease;
+}
+
+.navbar.nav-quiet {
+  transform: translateY(-100%);
+  opacity: 0;
+  pointer-events: none;
 }
 
 .navbar-inner {
@@ -478,6 +487,55 @@ select {
   align-items: center;
   justify-content: center;
   min-height: 280px;
+  animation: gentleFadeIn 0.26s ease-out;
+}
+
+.editorial-column {
+  animation: gentleFadeIn 0.3s ease-out;
+}
+
+@keyframes gentleFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.lightbox-hint {
+  position: fixed;
+  bottom: 1.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0.45rem 0.9rem;
+  border-radius: 999px;
+  background: rgba(9, 9, 11, 0.78);
+  border: 1px solid var(--hairline-strong);
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  pointer-events: none;
+  backdrop-filter: blur(12px);
+  animation: lightboxHintFade 3.4s ease forwards;
+}
+
+@keyframes lightboxHintFade {
+  0% { opacity: 0; transform: translate(-50%, 6px); }
+  12% { opacity: 1; transform: translate(-50%, 0); }
+  78% { opacity: 1; transform: translate(-50%, 0); }
+  100% { opacity: 0; transform: translate(-50%, 4px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .navbar,
+  .artwork-stage,
+  .editorial-column,
+  .lightbox-hint {
+    transition: none;
+    animation: none;
+  }
 }
 
 .artwork-stage.video-stage {
@@ -768,6 +826,188 @@ select {
     black calc(100% - var(--feather-y, 10%)),
     transparent 100%
   );
+}
+
+/* ── App Boot Splash ─────────────────────────────────────────────── */
+.app-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  cursor: default;
+  background: radial-gradient(
+    circle at 50% 45%,
+    rgba(217, 185, 124, 0.09),
+    #09090b 62%
+  );
+  transition: opacity 0.36s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.app-splash.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.app-splash.is-fast-exit {
+  transition-duration: 0.14s;
+}
+
+.app-splash-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+  transition:
+    transform 0.38s cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 0.28s ease;
+}
+
+.app-splash.is-hidden .app-splash-stage {
+  transform: scale(1.04) translateY(-6px);
+  opacity: 0;
+}
+
+.splash-aura {
+  position: absolute;
+  top: -42px;
+  left: 50%;
+  width: 196px;
+  height: 196px;
+  margin-left: -98px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(217, 185, 124, 0.22) 0%,
+    transparent 68%
+  );
+  filter: blur(26px);
+  opacity: 0;
+  pointer-events: none;
+  animation: splashAura 0.9s ease-out forwards;
+}
+
+.splash-ring {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  width: 84px;
+  height: 84px;
+  margin-left: -42px;
+  border-radius: 50%;
+  border: 1px solid rgba(217, 185, 124, 0.42);
+  opacity: 0;
+  pointer-events: none;
+  animation: splashRing 0.85s cubic-bezier(0.16, 1, 0.3, 1) 0.12s forwards;
+}
+
+.splash-emblem {
+  position: relative;
+  width: 92px;
+  height: 92px;
+  display: grid;
+  place-items: center;
+}
+
+.splash-glyph {
+  width: 92px;
+  height: 92px;
+  overflow: visible;
+}
+
+.splash-orbit-outer {
+  opacity: 0;
+  transform-origin: 60px 60px;
+  animation: splashFadeScale 0.6s ease-out 0.08s forwards;
+}
+
+.splash-orbit-tilt {
+  stroke-dasharray: 220;
+  stroke-dashoffset: 220;
+  animation: splashDraw 0.72s cubic-bezier(0.22, 1, 0.36, 1) 0.06s forwards;
+}
+
+.splash-star {
+  opacity: 0;
+  transform-origin: 60px 60px;
+  transform: scale(0.72);
+  animation: splashStar 0.56s cubic-bezier(0.16, 1, 0.3, 1) 0.1s forwards;
+}
+
+.splash-moon {
+  opacity: 0;
+  transform-origin: 95px 40px;
+  transform: scale(0.4);
+  animation: splashMoon 0.38s ease-out 0.38s forwards;
+}
+
+.app-splash-wordmark {
+  opacity: 0;
+  transform: translateY(6px);
+  animation: splashWordmark 0.5s cubic-bezier(0.16, 1, 0.3, 1) 0.22s forwards;
+}
+
+.app-splash-brand {
+  font-family: var(--font-display, 'Space Grotesk', system-ui, sans-serif);
+  font-size: 1.08rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: #f4f1ea;
+}
+
+@keyframes splashAura {
+  0% { opacity: 0; transform: scale(0.8); }
+  55% { opacity: 1; transform: scale(1.04); }
+  100% { opacity: 0.75; transform: scale(1); }
+}
+
+@keyframes splashRing {
+  0% { opacity: 0.65; transform: scale(0.78); }
+  100% { opacity: 0; transform: scale(1.48); }
+}
+
+@keyframes splashFadeScale {
+  from { opacity: 0; transform: scale(0.9); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes splashDraw {
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes splashStar {
+  from { opacity: 0; transform: scale(0.72); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes splashMoon {
+  from { opacity: 0; transform: scale(0.4); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes splashWordmark {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .splash-aura,
+  .splash-ring {
+    display: none;
+  }
+  .splash-orbit-outer,
+  .splash-orbit-tilt,
+  .splash-star,
+  .splash-moon,
+  .app-splash-wordmark {
+    animation: none;
+    opacity: 1;
+    transform: none;
+    stroke-dashoffset: 0;
+  }
 }
 
 .monitor-taskbar {

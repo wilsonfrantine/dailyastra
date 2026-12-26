@@ -115,5 +115,67 @@ window.addEventListener('hashchange', () => {
   void renderCurrentRoute();
 });
 
-void renderCurrentRoute();
+function initBootSplash(readyPromise: Promise<void>): void {
+  const splash = document.getElementById('appSplash');
+  if (!splash) return;
+
+  const prefersReduced =
+    typeof window !== 'undefined' &&
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const minMs = prefersReduced ? 120 : 720;
+  const maxMs = prefersReduced ? 450 : 1450;
+  const startedAt = performance.now();
+  let dismissed = false;
+
+  const dismiss = (fast = false): void => {
+    if (dismissed) return;
+    dismissed = true;
+    if (fast) splash.classList.add('is-fast-exit');
+    splash.classList.add('is-hidden');
+    window.setTimeout(() => splash.remove(), fast ? 180 : 420);
+  };
+
+  splash.addEventListener('click', () => dismiss(true), { once: true });
+  window.setTimeout(() => dismiss(false), maxMs);
+
+  void readyPromise.finally(() => {
+    const elapsed = performance.now() - startedAt;
+    const remaining = Math.max(0, minMs - elapsed);
+    window.setTimeout(() => dismiss(false), remaining);
+  });
+}
+
+function initNavbarScrollBehavior(headerEl: HTMLElement): void {
+  let lastY = window.scrollY;
+  let ticking = false;
+
+  const update = (): void => {
+    const currentY = window.scrollY;
+    const navEl = headerEl.querySelector<HTMLElement>('.navbar');
+    if (navEl) {
+      if (currentY > 110 && currentY > lastY + 8) {
+        navEl.classList.add('nav-quiet');
+      } else if (currentY < lastY - 6 || currentY <= 48) {
+        navEl.classList.remove('nav-quiet');
+      }
+    }
+    lastY = currentY;
+    ticking = false;
+  };
+
+  window.addEventListener(
+    'scroll',
+    () => {
+      if (!ticking) {
+        ticking = true;
+        window.requestAnimationFrame(update);
+      }
+    },
+    { passive: true },
+  );
+}
+
+const initialRenderPromise = renderCurrentRoute();
+initNavbarScrollBehavior(navbarEl);
+initBootSplash(initialRenderPromise);
 void checkDesktopAutoWallpaper();

@@ -131,21 +131,18 @@ export function openModal(options: ModalOptions): void {
 
 export function openWindowsAppModal(): void {
   openModal({
-    title: 'Aplicativo para Windows (.exe)',
+    title: 'DailyAstra para Windows',
     description:
-      'Troque o plano de fundo todos os dias automaticamente, sem deixar o aplicativo aberto em segundo plano.',
+      'Renove o papel de parede do seu computador todos os dias, sem deixar nada aberto em segundo plano.',
     bodyHtml: `
       <p class="modal-note">
-        A instalação é feita apenas para o seu usuário (sem pedir administrador) e usa o agendador nativo do Windows para renovar a foto uma vez por dia. Ao desinstalar, o DailyAstra remove a tarefa e restaura o seu papel de parede original.
-      </p>
-      <p class="modal-note" style="margin-top: 0.75rem; font-size: 0.84rem; opacity: 0.85;">
-        Por ser um aplicativo gratuito sem certificado pago, o Windows SmartScreen pode exibir um aviso na primeira execução — basta clicar em <strong>Mais informações → Executar assim mesmo</strong>.
+        Instalação leve e reversível — ao desinstalar, seu papel de parede anterior volta automaticamente. Se o Windows mostrar um aviso na primeira abertura, escolha <strong>Mais informações → Executar assim mesmo</strong>.
       </p>
     `,
     actions: [
       { label: 'Agora não', variant: 'ghost' },
       {
-        label: 'Baixar instalador (.exe)',
+        label: 'Baixar para Windows',
         variant: 'primary',
         href: WINDOWS_RELEASES_URL,
         external: true,

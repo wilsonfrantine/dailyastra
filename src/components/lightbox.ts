@@ -1,4 +1,5 @@
 import { navigateTo } from '../router';
+import { defaultStorage } from '../services/storage';
 import { formatDatePtBr } from '../utils/date';
 import { downloadApodImage } from '../utils/download';
 import { escapeHtml, sanitizeHttpUrl } from '../utils/html';
@@ -36,6 +37,11 @@ export class Lightbox {
     const safeImg = sanitizeHttpUrl(payload.hdUrl ?? payload.imageUrl);
     if (!safeImg) return;
 
+    const showHint = !defaultStorage.hasSeenLightboxHint();
+    if (showHint) {
+      defaultStorage.markLightboxHintSeen();
+    }
+
     this.root.innerHTML = `
       <div class="lightbox-bar">
         <div class="lightbox-heading">
@@ -58,6 +64,7 @@ export class Lightbox {
       </div>
       <div class="lightbox-body" data-action="backdrop">
         <img src="${escapeHtml(safeImg)}" alt="${escapeHtml(payload.title)}" data-action="zoom" />
+        ${showHint ? '<div class="lightbox-hint" aria-hidden="true">Clique na imagem para ampliar · Esc para fechar</div>' : ''}
       </div>
     `;
 

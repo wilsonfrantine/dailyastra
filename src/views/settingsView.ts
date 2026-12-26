@@ -35,7 +35,7 @@ export function renderSettingsView(ctx: ViewContext): void {
         <section class="card">
           <h2 class="card-title">DailyAstra para Windows</h2>
           <p class="muted-text">
-            Você está usando a versão desktop. A renovação diária roda de forma leve pelo agendador do Windows e desinstalar restaura seu papel de parede original.
+            Você está usando o aplicativo para Windows.
           </p>
           <div class="card-actions">
             <a class="btn" href="${escapeHtml(WINDOWS_RELEASES_URL)}" target="_blank" rel="noopener noreferrer">
@@ -52,7 +52,7 @@ export function renderSettingsView(ctx: ViewContext): void {
             ${
               isStandalone
                 ? 'O DailyAstra já está instalado neste aparelho.'
-                : 'Instale para abrir como um aplicativo, ou baixe a versão para Windows para renovar seu papel de parede automaticamente.'
+                : 'Instale neste aparelho ou use o aplicativo para Windows para renovar seu papel de parede todos os dias.'
             }
           </p>
           <div class="card-actions">
@@ -63,12 +63,12 @@ export function renderSettingsView(ctx: ViewContext): void {
             }
             <button type="button" class="btn ${canInstall && !isStandalone ? '' : 'btn-primary'}" data-action="open-windows-modal">
               ${icon('monitor', 16)}
-              <span>Versão para Windows (.exe)</span>
+              <span>Aplicativo para Windows</span>
             </button>
           </div>
           ${
             !canInstall && !isStandalone
-              ? '<p class="muted-text" style="margin-top: 0.75rem; font-size: 0.82rem;">Para instalar no navegador, use a opção Instalar ou Adicionar à tela inicial no menu.</p>'
+              ? '<p class="muted-text" style="margin-top: 0.75rem; font-size: 0.82rem;">Para instalar pelo navegador, use Instalar ou Adicionar à tela inicial no menu.</p>'
               : ''
           }
         </section>

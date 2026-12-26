@@ -17,7 +17,7 @@ O **DailyAstra** é uma janela tranquila para a fotografia astronômica do dia d
 - A fotografia do dia é sempre o centro da experiência.
 - Nada de selos técnicos, contadores ou bordas chamativas sobre a imagem.
 - Cores de fundo escuras em obsidiana quente (`#09090b`), texto em marfim suave (`#f4f1ea`) e acento sutil em latão celeste (`#d9b97c`).
-- Tipografia editorial: serifada para títulos de obras (`Newsreader`), sem serifa limpa para leitura e controles (`Plus Jakarta Sans`).
+- Tipografia editorial: `Space Grotesk` para títulos e marca, `Inter` para leitura e controles.
 
 ### 2.2. Clareza radical, zero tecniquês
 Fale com o usuário como alguém que aprecia o céu, nunca como um terminal ou log de servidor.

@@ -19,6 +19,56 @@
     <title>DailyAstra</title>
   </head>
   <body>
+    <div
+      class="app-splash"
+      id="appSplash"
+      role="status"
+      aria-live="polite"
+      aria-label="Abrindo DailyAstra"
+    >
+      <div class="app-splash-stage">
+        <div class="splash-aura" aria-hidden="true"></div>
+        <div class="splash-ring" aria-hidden="true"></div>
+        <div class="splash-emblem" aria-hidden="true">
+          <svg class="splash-glyph" viewBox="0 0 120 120" fill="none">
+            <circle
+              class="splash-orbit-outer"
+              cx="60"
+              cy="60"
+              r="38"
+              stroke="rgba(217, 185, 124, 0.28)"
+              stroke-width="1.5"
+            />
+            <ellipse
+              class="splash-orbit-tilt"
+              cx="60"
+              cy="60"
+              rx="46"
+              ry="17"
+              stroke="url(#splashOrbitGrad)"
+              stroke-width="2.2"
+              transform="rotate(-28 60 60)"
+            />
+            <path
+              class="splash-star"
+              d="M60 28 L65.8 54.2 L92 60 L65.8 65.8 L60 92 L54.2 65.8 L28 60 L54.2 54.2 Z"
+              fill="#f4f1ea"
+            />
+            <circle class="splash-moon" cx="95" cy="40" r="4.2" fill="#d9b97c" />
+            <defs>
+              <linearGradient id="splashOrbitGrad" x1="14" y1="78" x2="106" y2="42" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#d9b97c" stop-opacity="0.35" />
+                <stop offset="55%" stop-color="#d9b97c" stop-opacity="0.95" />
+                <stop offset="100%" stop-color="#f4f1ea" stop-opacity="0.85" />
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+        <div class="app-splash-wordmark">
+          <span class="app-splash-brand">DailyAstra</span>
+        </div>
+      </div>
+    </div>
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

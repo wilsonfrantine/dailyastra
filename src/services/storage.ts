@@ -13,6 +13,7 @@ const KEYS = {
   apodCache: 'dailyastra:apod-cache:v1',
   favorites: 'dailyastra:favorites:v1',
   wallpaperPolicy: 'dailyastra:wallpaper-policy:v1',
+  lightboxHintSeen: 'dailyastra:lightbox-hint-seen:v1',
 } as const;
 
 const MAX_CACHE_ENTRIES = 90;
@@ -309,6 +310,24 @@ export class DailyAstraStorage {
         typeof raw.lastAppliedAt === 'string' ? raw.lastAppliedAt : null,
       blurBackdrop: normalizeBlurBackdrop(raw.blurBackdrop),
     };
+  }
+
+  hasSeenLightboxHint(): boolean {
+    if (!this.storage) return true;
+    try {
+      return Boolean(this.storage.getItem(KEYS.lightboxHintSeen));
+    } catch {
+      return true;
+    }
+  }
+
+  markLightboxHintSeen(): void {
+    if (!this.storage) return;
+    try {
+      this.storage.setItem(KEYS.lightboxHintSeen, '1');
+    } catch {
+      // Ignore
+    }
   }
 
   saveWallpaperPolicy(policy: DailyWallpaperPolicy): DailyWallpaperPolicy {

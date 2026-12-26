@@ -366,45 +366,13 @@ export async function renderWallpaperView(
         <section class="card">
           <h2 class="card-title">Trocar todos os dias</h2>
           <p class="muted-text">
-            Pelo navegador não é possível alterar o fundo do computador automaticamente. Com o aplicativo DailyAstra para Windows, o papel de parede se renova todos os dias por conta própria.
+            No navegador, a troca é manual. Com o aplicativo para Windows, a imagem do dia se renova sozinha no seu computador.
           </p>
           <div class="card-actions">
             <button type="button" class="btn btn-accent" data-action="open-windows-modal">
               ${icon('monitor', 16)}
-              <span>Instalar aplicativo (.exe)</span>
+              <span>Aplicativo para Windows</span>
             </button>
-          </div>
-
-          <hr class="divider" />
-
-          <div class="toggle-list">
-            <div class="toggle-row">
-              <label for="opt-permission">
-                <span class="toggle-label">Autorizar troca automática</span>
-                <span class="toggle-hint">Deixa sua preferência pronta para o aplicativo desktop.</span>
-              </label>
-              <input
-                id="opt-permission"
-                type="checkbox"
-                class="switch"
-                ${policy.permission === 'granted' ? 'checked' : ''}
-                data-action="toggle-permission"
-              />
-            </div>
-
-            <div class="toggle-row">
-              <label for="opt-skip-video">
-                <span class="toggle-label">Pular dias com vídeo</span>
-                <span class="toggle-hint">Mantém a última fotografia quando o dia tiver vídeo.</span>
-              </label>
-              <input
-                id="opt-skip-video"
-                type="checkbox"
-                class="switch"
-                ${policy.skipVideos ? 'checked' : ''}
-                data-action="toggle-skip-videos"
-              />
-            </div>
           </div>
           ${currentWallpaperNote}
         </section>
