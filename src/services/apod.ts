@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import {
   ApodError,
   type ApodEntry,
@@ -227,7 +228,7 @@ export class ApodService {
     } catch {
       throw new ApodError(
         'NETWORK_ERROR',
-        'Não conseguimos nos conectar às fotos da NASA agora. Verifique sua internet e tente novamente.',
+        t().apod.networkError,
         officialUrl,
       );
     }
@@ -236,7 +237,7 @@ export class ApodService {
       if (response.status === 404) {
         throw new ApodError(
           'NOT_FOUND',
-          `A foto de ${targetDate} ainda não está disponível.`,
+          t().apod.notFound(targetDate),
           officialUrl,
           404,
         );
@@ -244,14 +245,14 @@ export class ApodService {
       if (response.status === 429) {
         throw new ApodError(
           'RATE_LIMIT',
-          'Muitas consultas seguidas agora. Aguarde alguns instantes e tente de novo.',
+          t().apod.rateLimit,
           officialUrl,
           429,
         );
       }
       throw new ApodError(
         'UPSTREAM_ERROR',
-        'As fotos da NASA estão temporariamente indisponíveis. Tente novamente em instantes.',
+        t().apod.upstreamError,
         officialUrl,
         response.status,
       );
@@ -262,7 +263,7 @@ export class ApodService {
     if (!entry) {
       throw new ApodError(
         'UPSTREAM_ERROR',
-        'Não conseguimos abrir esta foto no momento. Tente novamente em instantes.',
+        t().apod.parseError,
         officialUrl,
       );
     }
@@ -286,7 +287,7 @@ export class ApodService {
     if (!response.ok) {
       throw new ApodError(
         response.status === 429 ? 'RATE_LIMIT' : 'UPSTREAM_ERROR',
-        `A API legada da NASA retornou HTTP ${response.status}.`,
+        t().apod.legacyHttpError(response.status),
         officialUrl,
         response.status,
       );
@@ -297,7 +298,7 @@ export class ApodService {
     if (!entry) {
       throw new ApodError(
         'UPSTREAM_ERROR',
-        'Resposta inesperada recebida da API legada da NASA.',
+        t().apod.legacyParseError,
         officialUrl,
       );
     }
@@ -314,7 +315,7 @@ export class ApodService {
     if (!isValidApodDate(requestedDate, today)) {
       throw new ApodError(
         'INVALID_DATE',
-        `Escolha uma data entre ${APOD_MIN_DATE} e ${today}.`,
+        t().apod.invalidDate(APOD_MIN_DATE, today),
         getOfficialApodPageUrl(today),
       );
     }
@@ -374,14 +375,11 @@ export class ApodService {
       this.storage.getLatestCachedApod();
 
     if (fallbackEntry) {
-      const warning =
-        'Sem conexão no momento. Mostrando a última foto guardada neste aparelho.';
-
       return {
         entry: fallbackEntry,
         source: 'fallback-cache',
         isStale: true,
-        warning,
+        warning: t().apod.offlineWarning,
       };
     }
 
@@ -391,7 +389,7 @@ export class ApodService {
 
     throw new ApodError(
       'NETWORK_ERROR',
-      'Não conseguimos abrir a foto agora e não há uma cópia salva neste aparelho.',
+      t().apod.unavailableNoCache,
       getOfficialApodPageUrl(requestedDate),
     );
   }
@@ -405,24 +403,21 @@ export class ApodService {
         const raw = await response.json();
         const entry = normalizeApodBasicPayload(raw);
         if (entry) {
-          const suffix = apiKey?.trim()
-            ? ' Sua chave opcional continua guardada.'
-            : '';
+          const suffix = apiKey?.trim() ? t().apod.connectionOkKeySuffix : '';
           return {
             ok: true,
-            message: `Tudo certo — conectado às fotos da NASA.${suffix}`,
+            message: `${t().apod.connectionOk}${suffix}`,
           };
         }
       }
       return {
         ok: false,
-        message: 'Não conseguimos confirmar a conexão agora. Tente em instantes.',
+        message: t().apod.connectionUnconfirmed,
       };
     } catch {
       return {
         ok: false,
-        message:
-          'Sem conexão com as fotos da NASA agora. Verifique sua internet.',
+        message: t().apod.connectionOffline,
       };
     }
   }

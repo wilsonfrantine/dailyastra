@@ -40,6 +40,7 @@ export const enUS: Messages = {
     viewInPortuguese: 'View in Portuguese',
     translating: 'Translating...',
     translateRetry: 'Retry translation',
+    translateFailed: 'We could not translate right now. Please try again shortly.',
     favoriteAdded: 'Photo saved to your favorites.',
     favoriteRemoved: 'Photo removed from favorites.',
     undo: 'Undo',
@@ -165,5 +166,78 @@ export const enUS: Messages = {
     currentWebBadge: 'Last downloaded',
     currentNativeNote: 'On your desktop now:',
     currentWebNote: 'Last downloaded photo:',
+  },
+  toasts: {
+    autoSynced: 'Wallpaper updated with today’s photo.',
+    pwaReadyOffline: 'Ready to open even offline.',
+    pwaUpdateAvailable: 'An update is ready. Reload whenever you like.',
+    openLinkFailed: 'Could not open the link in your browser.',
+  },
+  favorites: {
+    eyebrow: 'Personal collection',
+    titleFavorites: 'Favorites',
+    titleRecent: 'Recent on screen',
+    subtitleFavEmpty: 'Save photographs here to revisit anytime.',
+    subtitleFavOne: '1 photograph saved on this device.',
+    subtitleFavMany: (count: number) =>
+      `${count} photographs saved on this device.`,
+    subtitleRecentEmpty: 'Your recently applied wallpapers appear here.',
+    subtitleRecentOne: '1 recent wallpaper.',
+    subtitleRecentMany: (count: number) =>
+      `Last ${count} applied wallpapers.`,
+    tabsAriaLabel: 'Favorites sections',
+    tabFavorites: 'Favorites',
+    tabRecent: 'Recent on screen',
+    recentEmptyTitle: 'No images applied yet',
+    recentEmptyDesc:
+      'When you apply or download a wallpaper, the latest entries appear here so you can revisit or reapply them.',
+    openWallpaper: 'Open Wallpaper',
+    activeBadgeNative: 'On screen now',
+    activeBadgeWeb: 'Last downloaded',
+    reapply: 'Reapply',
+    applyAgain: 'Apply again',
+    wallpaperAction: 'Wallpaper',
+    storyAction: 'Story',
+    emptyTitle: 'Your favorite photos appear here',
+    emptyDesc:
+      'Tap Save on any daily photo to keep the skies you want to revisit.',
+    exploreToday: 'Explore today’s photo',
+    videoLabel: 'Video',
+    removeAriaLabel: 'Remove from favorites',
+    removeTitle: 'Remove',
+    removedToast: 'Photo removed from favorites.',
+    undo: 'Undo',
+  },
+  lightbox: {
+    wallpaper: 'Wallpaper',
+    download: 'Download',
+    closeAriaLabel: 'Close',
+    hint: 'Click the image to zoom · Esc to close',
+  },
+  apod: {
+    networkError:
+      'We could not connect to NASA photos right now. Check your internet and try again.',
+    notFound: (date: string) => `The photo for ${date} is not available yet.`,
+    rateLimit:
+      'Too many requests in a row right now. Wait a moment and try again.',
+    upstreamError:
+      'NASA photos are temporarily unavailable. Please try again in a moment.',
+    parseError:
+      'We could not open this photo right now. Please try again in a moment.',
+    legacyHttpError: (status: number) =>
+      `The legacy NASA API returned HTTP ${status}.`,
+    legacyParseError: 'Unexpected response received from the legacy NASA API.',
+    invalidDate: (minDate: string, maxDate: string) =>
+      `Choose a date between ${minDate} and ${maxDate}.`,
+    offlineWarning:
+      'You are offline right now. Showing the last photo saved on this device.',
+    unavailableNoCache:
+      'We could not open the photo right now and there is no saved copy on this device.',
+    connectionOk: 'All good — connected to NASA photos.',
+    connectionOkKeySuffix: ' Your optional key remains saved.',
+    connectionUnconfirmed:
+      'We could not confirm the connection right now. Try again shortly.',
+    connectionOffline:
+      'No connection to NASA photos right now. Check your internet.',
   },
 };

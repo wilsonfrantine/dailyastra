@@ -39,6 +39,7 @@ export interface Messages {
     viewInPortuguese: string;
     translating: string;
     translateRetry: string;
+    translateFailed: string;
     favoriteAdded: string;
     favoriteRemoved: string;
     undo: string;
@@ -152,5 +153,64 @@ export interface Messages {
     currentWebBadge: string;
     currentNativeNote: string;
     currentWebNote: string;
+  };
+  toasts: {
+    autoSynced: string;
+    pwaReadyOffline: string;
+    pwaUpdateAvailable: string;
+    openLinkFailed: string;
+  };
+  favorites: {
+    eyebrow: string;
+    titleFavorites: string;
+    titleRecent: string;
+    subtitleFavEmpty: string;
+    subtitleFavOne: string;
+    subtitleFavMany: (count: number) => string;
+    subtitleRecentEmpty: string;
+    subtitleRecentOne: string;
+    subtitleRecentMany: (count: number) => string;
+    tabsAriaLabel: string;
+    tabFavorites: string;
+    tabRecent: string;
+    recentEmptyTitle: string;
+    recentEmptyDesc: string;
+    openWallpaper: string;
+    activeBadgeNative: string;
+    activeBadgeWeb: string;
+    reapply: string;
+    applyAgain: string;
+    wallpaperAction: string;
+    storyAction: string;
+    emptyTitle: string;
+    emptyDesc: string;
+    exploreToday: string;
+    videoLabel: string;
+    removeAriaLabel: string;
+    removeTitle: string;
+    removedToast: string;
+    undo: string;
+  };
+  lightbox: {
+    wallpaper: string;
+    download: string;
+    closeAriaLabel: string;
+    hint: string;
+  };
+  apod: {
+    networkError: string;
+    notFound: (date: string) => string;
+    rateLimit: string;
+    upstreamError: string;
+    parseError: string;
+    legacyHttpError: (status: number) => string;
+    legacyParseError: string;
+    invalidDate: (minDate: string, maxDate: string) => string;
+    offlineWarning: string;
+    unavailableNoCache: string;
+    connectionOk: string;
+    connectionOkKeySuffix: string;
+    connectionUnconfirmed: string;
+    connectionOffline: string;
   };
 }

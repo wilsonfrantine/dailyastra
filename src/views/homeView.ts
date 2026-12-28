@@ -451,7 +451,7 @@ export async function renderHomeView(
         }
       };
 
-      const runTranslation = async () => {
+      const runTranslation = async (fromUserClick = false) => {
         if (isTranslating || !titleEl || !explanationEl) return;
         if (cachedTranslation) {
           titleEl.textContent = cachedTranslation.title;
@@ -480,6 +480,9 @@ export async function renderHomeView(
           if (seq !== renderSeq || !titleEl.isConnected) return;
           showingTranslation = false;
           updateTranslateToggle('retry');
+          if (fromUserClick) {
+            showToast(msg.translateFailed, 'warning');
+          }
         } finally {
           isTranslating = false;
         }
@@ -494,10 +497,10 @@ export async function renderHomeView(
           updateTranslateToggle('original');
           return;
         }
-        void runTranslation();
+        void runTranslation(true);
       });
 
-      void runTranslation();
+      void runTranslation(false);
     }
   };
 

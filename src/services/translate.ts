@@ -72,10 +72,10 @@ export function getTranslationCacheKey(locale: Locale, date: string): string {
   return `${locale}:${date}`;
 }
 
-async function translateChunk(
+async function translateChunkWithMyMemory(
   chunk: string,
   targetLocale: Locale,
-  fetchFn: typeof fetch = fetch,
+  fetchFn: typeof fetch,
 ): Promise<string> {
   const url = new URL('https://api.mymemory.translated.net/get');
   url.searchParams.set('q', chunk);
@@ -88,16 +88,76 @@ async function translateChunk(
 
   const data = (await response.json()) as {
     responseData?: { translatedText?: string };
-    responseStatus?: number;
+    responseStatus?: number | string;
   };
-  if (typeof data.responseStatus === 'number' && data.responseStatus !== 200) {
+  const status = Number(data.responseStatus);
+  if (
+    data.responseStatus !== undefined &&
+    Number.isFinite(status) &&
+    status !== 200
+  ) {
     throw new Error('Translation unavailable.');
   }
   const translated = data.responseData?.translatedText?.trim();
-  if (!translated || /mymemory warning/i.test(translated)) {
+  if (
+    !translated ||
+    /mymemory warning|query length limit/i.test(translated)
+  ) {
     throw new Error('Translation unavailable.');
   }
   return translated;
+}
+
+async function translateChunkWithGoogleGtx(
+  chunk: string,
+  targetLocale: Locale,
+  fetchFn: typeof fetch,
+): Promise<string> {
+  const url = new URL('https://translate.googleapis.com/translate_a/single');
+  url.searchParams.set('client', 'gtx');
+  url.searchParams.set('sl', 'en');
+  url.searchParams.set('tl', targetLocale);
+  url.searchParams.set('dt', 't');
+  url.searchParams.set('q', chunk);
+
+  const response = await fetchFn(url.toString());
+  if (!response.ok) {
+    throw new Error('Fallback translation request failed.');
+  }
+
+  const data: unknown = await response.json();
+  if (!Array.isArray(data) || !Array.isArray(data[0])) {
+    throw new Error('Fallback translation unavailable.');
+  }
+
+  const translated = data[0]
+    .map((segment) =>
+      Array.isArray(segment) && typeof segment[0] === 'string'
+        ? segment[0]
+        : '',
+    )
+    .join('')
+    .trim();
+
+  if (!translated) {
+    throw new Error('Fallback translation unavailable.');
+  }
+  return translated;
+}
+
+async function translateChunk(
+  chunk: string,
+  targetLocale: Locale,
+  fetchFn: typeof fetch = fetch,
+): Promise<string> {
+  const trimmed = chunk.trim();
+  if (!trimmed) return '';
+
+  try {
+    return await translateChunkWithMyMemory(trimmed, targetLocale, fetchFn);
+  } catch {
+    return await translateChunkWithGoogleGtx(trimmed, targetLocale, fetchFn);
+  }
 }
 
 export async function translateApodEntry(
@@ -114,7 +174,11 @@ export async function translateApodEntry(
   const cache = readCache();
   const cacheKey = getTranslationCacheKey(targetLocale, date);
   const cached = cache[cacheKey];
-  if (cached?.title && cached?.explanation) {
+  if (
+    typeof cached?.title === 'string' &&
+    typeof cached?.explanation === 'string' &&
+    (cached.title || cached.explanation)
+  ) {
     return cached;
   }
 

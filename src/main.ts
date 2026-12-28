@@ -123,7 +123,7 @@ async function checkDesktopAutoWallpaper(): Promise<void> {
       result.entry,
     );
     if (syncResult?.ok) {
-      showToast('Papel de parede atualizado com a foto de hoje.', 'success');
+      showToast(t().toasts.autoSynced, 'success');
       void syncNavbar();
     }
   } catch {
@@ -132,8 +132,8 @@ async function checkDesktopAutoWallpaper(): Promise<void> {
 }
 
 pwaManager.init(
-  () => showToast('Pronto para abrir mesmo sem internet.', 'success'),
-  () => showToast('Há uma atualização pronta. Recarregue quando quiser.', 'info'),
+  () => showToast(t().toasts.pwaReadyOffline, 'success'),
+  () => showToast(t().toasts.pwaUpdateAvailable, 'info'),
 );
 
 window.addEventListener('hashchange', () => {
@@ -247,7 +247,7 @@ function initDesktopExternalLinks(): void {
 
     event.preventDefault();
     void openExternalUrl(safeUrl).catch(() => {
-      showToast('Não foi possível abrir o link no navegador.', 'warning');
+      showToast(t().toasts.openLinkFailed, 'warning');
     });
   });
 }

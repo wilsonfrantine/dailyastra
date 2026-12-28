@@ -91,3 +91,20 @@ export function formatDateForLocale(
     return dateStr;
   }
 }
+
+export function formatDateTimeForLocale(
+  isoString: string | null,
+  locale: Locale = getLocale(),
+): string {
+  if (!isoString) return locale === 'en-US' ? 'Never' : 'Nunca';
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return isoString;
+  try {
+    return new Intl.DateTimeFormat(locale, {
+      dateStyle: 'short',
+      timeStyle: 'short',
+    }).format(date);
+  } catch {
+    return isoString;
+  }
+}

@@ -102,4 +102,38 @@ describe('translateApodEntry', () => {
       ),
     ).rejects.toThrow();
   });
+
+  it('falls back to Google Translate gtx when MyMemory returns 429', async () => {
+    const fetchFn = vi.fn(async (input: string) => {
+      if (input.includes('api.mymemory.translated.net')) {
+        return new Response(
+          JSON.stringify({
+            responseStatus: 429,
+            responseData: {
+              translatedText: 'MYMEMORY WARNING: QUOTA EXCEEDED',
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      const q = new URL(input).searchParams.get('q') ?? '';
+      return new Response(
+        JSON.stringify([[[`FALLBACK:${q}`, q]]]),
+        { status: 200 },
+      );
+    });
+
+    const result = await translateApodEntry(
+      '2026-01-04',
+      'Nebula',
+      'Glowing dust.',
+      'pt-BR',
+      fetchFn as unknown as typeof fetch,
+    );
+
+    expect(result).toEqual({
+      title: 'FALLBACK:Nebula',
+      explanation: 'FALLBACK:Glowing dust.',
+    });
+  });
 });

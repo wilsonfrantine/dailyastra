@@ -1,9 +1,13 @@
 import { icon } from '../components/icons';
 import { showToast } from '../components/toast';
+import {
+  formatDateForLocale,
+  formatDateTimeForLocale,
+  t,
+} from '../i18n';
 import type { AppliedWallpaperRecord, DailyWallpaperPolicy } from '../platform/types';
 import { navigateTo } from '../router';
 import type { ApodEntry } from '../types/apod';
-import { formatDatePtBr, formatDateTimePtBr } from '../utils/date';
 import { escapeHtml, sanitizeHttpUrl } from '../utils/html';
 import type { ViewContext } from './types';
 
@@ -25,7 +29,8 @@ export function renderFavoritesView(
       return [
         {
           date: policy.lastAppliedDate,
-          title: policy.lastAppliedTitle ?? formatDatePtBr(policy.lastAppliedDate),
+          title:
+            policy.lastAppliedTitle ?? formatDateForLocale(policy.lastAppliedDate),
           appliedAt: policy.lastAppliedAt ?? '',
         },
       ];
@@ -42,30 +47,33 @@ export function renderFavoritesView(
     return fav?.entry ?? null;
   };
 
-  const renderSubTabs = (favCount: number, recentCount: number): string => `
-    <div class="sub-tabs" role="tablist" aria-label="Seções de favoritos">
-      <button
-        type="button"
-        role="tab"
-        aria-selected="${activeTab === 'favorites'}"
-        class="sub-tab ${activeTab === 'favorites' ? 'active' : ''}"
-        data-action="switch-tab"
-        data-tab="favorites"
-      >
-        Favoritos${favCount > 0 ? ` <span class="sub-tab-count">${favCount}</span>` : ''}
-      </button>
-      <button
-        type="button"
-        role="tab"
-        aria-selected="${activeTab === 'recent'}"
-        class="sub-tab ${activeTab === 'recent' ? 'active' : ''}"
-        data-action="switch-tab"
-        data-tab="recent"
-      >
-        Recentes na tela${recentCount > 0 ? ` <span class="sub-tab-count">${recentCount}</span>` : ''}
-      </button>
-    </div>
-  `;
+  const renderSubTabs = (favCount: number, recentCount: number): string => {
+    const copy = t().favorites;
+    return `
+      <div class="sub-tabs" role="tablist" aria-label="${escapeHtml(copy.tabsAriaLabel)}">
+        <button
+          type="button"
+          role="tab"
+          aria-selected="${activeTab === 'favorites'}"
+          class="sub-tab ${activeTab === 'favorites' ? 'active' : ''}"
+          data-action="switch-tab"
+          data-tab="favorites"
+        >
+          ${escapeHtml(copy.tabFavorites)}${favCount > 0 ? ` <span class="sub-tab-count">${favCount}</span>` : ''}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected="${activeTab === 'recent'}"
+          class="sub-tab ${activeTab === 'recent' ? 'active' : ''}"
+          data-action="switch-tab"
+          data-tab="recent"
+        >
+          ${escapeHtml(copy.tabRecent)}${recentCount > 0 ? ` <span class="sub-tab-count">${recentCount}</span>` : ''}
+        </button>
+      </div>
+    `;
+  };
 
   const bindTabListeners = (): void => {
     ctx.container
@@ -82,13 +90,14 @@ export function renderFavoritesView(
   };
 
   const renderRecentTab = (history: AppliedWallpaperRecord[]): string => {
+    const copy = t().favorites;
     if (history.length === 0) {
       return `
         <div class="empty-state">
           <div class="empty-icon">${icon('monitor', 22)}</div>
-          <h2>Nenhuma imagem aplicada ainda</h2>
-          <p>Quando você aplicar ou baixar um papel de parede, os últimos registros aparecem aqui para você rever ou reaplicar.</p>
-          <a class="btn btn-primary" href="#/wallpaper">Abrir Papel de parede</a>
+          <h2>${escapeHtml(copy.recentEmptyTitle)}</h2>
+          <p>${escapeHtml(copy.recentEmptyDesc)}</p>
+          <a class="btn btn-primary" href="#/wallpaper">${escapeHtml(copy.openWallpaper)}</a>
         </div>
       `;
     }
@@ -122,16 +131,16 @@ export function renderFavoritesView(
                   }
                   ${
                     isActive
-                      ? `<span class="recent-active-badge">${isNative ? 'Na tela agora' : 'Última baixada'}</span>`
+                      ? `<span class="recent-active-badge">${escapeHtml(isNative ? copy.activeBadgeNative : copy.activeBadgeWeb)}</span>`
                       : ''
                   }
                 </div>
                 <div class="fav-body">
                   <div class="fav-date">
-                    ${escapeHtml(formatDatePtBr(item.date))}
+                    ${escapeHtml(formatDateForLocale(item.date))}
                     ${
                       item.appliedAt
-                        ? ` · ${escapeHtml(formatDateTimePtBr(item.appliedAt))}`
+                        ? ` · ${escapeHtml(formatDateTimeForLocale(item.appliedAt))}`
                         : ''
                     }
                   </div>
@@ -142,18 +151,18 @@ export function renderFavoritesView(
                         ? `
                           <button type="button" class="btn btn-ghost btn-sm" data-action="reapply" data-date="${escapeHtml(item.date)}">
                             ${icon('monitor', 14)}
-                            <span>${isActive ? 'Reaplicar' : 'Aplicar novamente'}</span>
+                            <span>${escapeHtml(isActive ? copy.reapply : copy.applyAgain)}</span>
                           </button>
                         `
                         : `
                           <button type="button" class="btn btn-ghost btn-sm" data-action="wallpaper" data-date="${escapeHtml(item.date)}">
                             ${icon('frame', 14)}
-                            <span>Papel de parede</span>
+                            <span>${escapeHtml(copy.wallpaperAction)}</span>
                           </button>
                         `
                     }
                     <button type="button" class="btn btn-ghost btn-sm" data-action="open" data-date="${escapeHtml(item.date)}">
-                      <span>História</span>
+                      <span>${escapeHtml(copy.storyAction)}</span>
                     </button>
                   </div>
                 </div>
@@ -168,13 +177,14 @@ export function renderFavoritesView(
   const renderFavoritesTab = (
     favorites: ReturnType<typeof ctx.storage.getFavorites>,
   ): string => {
+    const copy = t().favorites;
     if (favorites.length === 0) {
       return `
         <div class="empty-state">
           <div class="empty-icon">${icon('star', 22)}</div>
-          <h2>Suas fotos favoritas aparecem aqui</h2>
-          <p>Toque em Salvar em qualquer imagem do dia para guardar o céu que quiser rever.</p>
-          <a class="btn btn-primary" href="#/">Explorar a foto de hoje</a>
+          <h2>${escapeHtml(copy.emptyTitle)}</h2>
+          <p>${escapeHtml(copy.emptyDesc)}</p>
+          <a class="btn btn-primary" href="#/">${escapeHtml(copy.exploreToday)}</a>
         </div>
       `;
     }
@@ -192,18 +202,18 @@ export function renderFavoritesView(
                   ${
                     thumb
                       ? `<img src="${escapeHtml(thumb)}" alt="${escapeHtml(entry.title)}" loading="lazy" />`
-                      : `<div class="empty-state" style="margin: 0;"><p>Vídeo</p></div>`
+                      : `<div class="empty-state" style="margin: 0;"><p>${escapeHtml(copy.videoLabel)}</p></div>`
                   }
                 </div>
                 <div class="fav-body">
-                  <div class="fav-date">${escapeHtml(formatDatePtBr(entry.date))}</div>
+                  <div class="fav-date">${escapeHtml(formatDateForLocale(entry.date))}</div>
                   <h2 class="fav-title" data-action="open" data-date="${escapeHtml(entry.date)}">${escapeHtml(entry.title)}</h2>
                   <div class="fav-actions">
                     <button type="button" class="btn btn-ghost btn-sm" data-action="wallpaper" data-date="${escapeHtml(entry.date)}">
                       ${icon('frame', 14)}
-                      <span>Papel de parede</span>
+                      <span>${escapeHtml(copy.wallpaperAction)}</span>
                     </button>
-                    <button type="button" class="icon-btn" data-action="remove" data-date="${escapeHtml(entry.date)}" aria-label="Remover dos favoritos" title="Remover">
+                    <button type="button" class="icon-btn" data-action="remove" data-date="${escapeHtml(entry.date)}" aria-label="${escapeHtml(copy.removeAriaLabel)}" title="${escapeHtml(copy.removeTitle)}">
                       ${icon('trash', 15)}
                     </button>
                   </div>
@@ -217,27 +227,28 @@ export function renderFavoritesView(
   };
 
   const render = (): void => {
+    const copy = t().favorites;
     const favorites = ctx.storage.getFavorites();
     const history = getEffectiveHistory();
 
     const subtitle =
       activeTab === 'favorites'
         ? favorites.length === 0
-          ? 'Guarde aqui as fotografias que quiser rever.'
+          ? copy.subtitleFavEmpty
           : favorites.length === 1
-            ? '1 fotografia guardada neste aparelho.'
-            : `${favorites.length} fotografias guardadas neste aparelho.`
+            ? copy.subtitleFavOne
+            : copy.subtitleFavMany(favorites.length)
         : history.length === 0
-          ? 'Os últimos papéis de parede aplicados aparecem aqui.'
+          ? copy.subtitleRecentEmpty
           : history.length === 1
-            ? '1 papel de parede recente.'
-            : `Últimos ${history.length} papéis de parede aplicados.`;
+            ? copy.subtitleRecentOne
+            : copy.subtitleRecentMany(history.length);
 
     ctx.container.innerHTML = `
       <div class="page-header wide">
-        <span class="eyebrow">Coleção pessoal</span>
-        <h1 class="page-title">${activeTab === 'favorites' ? 'Favoritos' : 'Recentes na tela'}</h1>
-        <p class="page-subtitle">${subtitle}</p>
+        <span class="eyebrow">${escapeHtml(copy.eyebrow)}</span>
+        <h1 class="page-title">${escapeHtml(activeTab === 'favorites' ? copy.titleFavorites : copy.titleRecent)}</h1>
+        <p class="page-subtitle">${escapeHtml(subtitle)}</p>
         ${renderSubTabs(favorites.length, history.length)}
       </div>
       ${
@@ -348,11 +359,11 @@ export function renderFavoritesView(
           ctx.onStateChange();
           render();
 
-          showToast('Foto removida dos favoritos.', {
+          showToast(t().favorites.removedToast, {
             kind: 'info',
             action: removedItem
               ? {
-                  label: 'Desfazer',
+                  label: t().favorites.undo,
                   onClick: () => {
                     if (!ctx.storage.isFavorite(removedItem.entry.date)) {
                       ctx.storage.toggleFavorite(removedItem.entry);
@@ -382,7 +393,7 @@ export function renderFavoritesView(
         '[data-action="switch-tab"][data-tab="recent"]',
       );
       if (tabBtn) {
-        tabBtn.innerHTML = `Recentes na tela${recentCount > 0 ? ` <span class="sub-tab-count">${recentCount}</span>` : ''}`;
+        tabBtn.innerHTML = `${escapeHtml(t().favorites.tabRecent)}${recentCount > 0 ? ` <span class="sub-tab-count">${recentCount}</span>` : ''}`;
       }
     }
   });

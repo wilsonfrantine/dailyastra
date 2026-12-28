@@ -40,6 +40,7 @@ export const ptBR: Messages = {
     viewInPortuguese: 'Ver em português',
     translating: 'Traduzindo...',
     translateRetry: 'Tentar traduzir',
+    translateFailed: 'Não conseguimos traduzir agora. Tente novamente em instantes.',
     favoriteAdded: 'Foto guardada nos seus favoritos.',
     favoriteRemoved: 'Foto removida dos favoritos.',
     undo: 'Desfazer',
@@ -168,5 +169,78 @@ export const ptBR: Messages = {
     currentWebBadge: 'Última baixada',
     currentNativeNote: 'Na sua tela agora:',
     currentWebNote: 'Última foto baixada:',
+  },
+  toasts: {
+    autoSynced: 'Papel de parede atualizado com a foto de hoje.',
+    pwaReadyOffline: 'Pronto para abrir mesmo sem internet.',
+    pwaUpdateAvailable: 'Há uma atualização pronta. Recarregue quando quiser.',
+    openLinkFailed: 'Não foi possível abrir o link no navegador.',
+  },
+  favorites: {
+    eyebrow: 'Coleção pessoal',
+    titleFavorites: 'Favoritos',
+    titleRecent: 'Recentes na tela',
+    subtitleFavEmpty: 'Guarde aqui as fotografias que quiser rever.',
+    subtitleFavOne: '1 fotografia guardada neste aparelho.',
+    subtitleFavMany: (count: number) =>
+      `${count} fotografias guardadas neste aparelho.`,
+    subtitleRecentEmpty: 'Os últimos papéis de parede aplicados aparecem aqui.',
+    subtitleRecentOne: '1 papel de parede recente.',
+    subtitleRecentMany: (count: number) =>
+      `Últimos ${count} papéis de parede aplicados.`,
+    tabsAriaLabel: 'Seções de favoritos',
+    tabFavorites: 'Favoritos',
+    tabRecent: 'Recentes na tela',
+    recentEmptyTitle: 'Nenhuma imagem aplicada ainda',
+    recentEmptyDesc:
+      'Quando você aplicar ou baixar um papel de parede, os últimos registros aparecem aqui para você rever ou reaplicar.',
+    openWallpaper: 'Abrir Papel de parede',
+    activeBadgeNative: 'Na tela agora',
+    activeBadgeWeb: 'Última baixada',
+    reapply: 'Reaplicar',
+    applyAgain: 'Aplicar novamente',
+    wallpaperAction: 'Papel de parede',
+    storyAction: 'História',
+    emptyTitle: 'Suas fotos favoritas aparecem aqui',
+    emptyDesc:
+      'Toque em Salvar em qualquer imagem do dia para guardar o céu que quiser rever.',
+    exploreToday: 'Explorar a foto de hoje',
+    videoLabel: 'Vídeo',
+    removeAriaLabel: 'Remover dos favoritos',
+    removeTitle: 'Remover',
+    removedToast: 'Foto removida dos favoritos.',
+    undo: 'Desfazer',
+  },
+  lightbox: {
+    wallpaper: 'Papel de parede',
+    download: 'Baixar',
+    closeAriaLabel: 'Fechar',
+    hint: 'Clique na imagem para ampliar · Esc para fechar',
+  },
+  apod: {
+    networkError:
+      'Não conseguimos nos conectar às fotos da NASA agora. Verifique sua internet e tente novamente.',
+    notFound: (date: string) => `A foto de ${date} ainda não está disponível.`,
+    rateLimit:
+      'Muitas consultas seguidas agora. Aguarde alguns instantes e tente de novo.',
+    upstreamError:
+      'As fotos da NASA estão temporariamente indisponíveis. Tente novamente em instantes.',
+    parseError:
+      'Não conseguimos abrir esta foto no momento. Tente novamente em instantes.',
+    legacyHttpError: (status: number) =>
+      `A API legada da NASA retornou HTTP ${status}.`,
+    legacyParseError: 'Resposta inesperada recebida da API legada da NASA.',
+    invalidDate: (minDate: string, maxDate: string) =>
+      `Escolha uma data entre ${minDate} e ${maxDate}.`,
+    offlineWarning:
+      'Sem conexão no momento. Mostrando a última foto guardada neste aparelho.',
+    unavailableNoCache:
+      'Não conseguimos abrir a foto agora e não há uma cópia salva neste aparelho.',
+    connectionOk: 'Tudo certo — conectado às fotos da NASA.',
+    connectionOkKeySuffix: ' Sua chave opcional continua guardada.',
+    connectionUnconfirmed:
+      'Não conseguimos confirmar a conexão agora. Tente em instantes.',
+    connectionOffline:
+      'Sem conexão com as fotos da NASA agora. Verifique sua internet.',
   },
 };

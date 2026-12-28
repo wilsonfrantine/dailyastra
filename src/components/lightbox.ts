@@ -1,6 +1,6 @@
+import { formatDateForLocale, t } from '../i18n';
 import { navigateTo } from '../router';
 import { defaultStorage } from '../services/storage';
-import { formatDatePtBr } from '../utils/date';
 import { downloadApodImage } from '../utils/download';
 import { escapeHtml, sanitizeHttpUrl } from '../utils/html';
 import { icon } from './icons';
@@ -42,29 +42,30 @@ export class Lightbox {
       defaultStorage.markLightboxHintSeen();
     }
 
+    const copy = t().lightbox;
     this.root.innerHTML = `
       <div class="lightbox-bar">
         <div class="lightbox-heading">
           <h2 class="lightbox-title">${escapeHtml(payload.title)}</h2>
-          <span class="lightbox-date">${escapeHtml(formatDatePtBr(payload.date))}</span>
+          <span class="lightbox-date">${escapeHtml(formatDateForLocale(payload.date))}</span>
         </div>
         <div class="lightbox-actions">
           <button type="button" class="btn btn-sm" data-action="wallpaper">
             ${icon('frame', 15)}
-            <span>Papel de parede</span>
+            <span>${escapeHtml(copy.wallpaper)}</span>
           </button>
           <button type="button" class="btn btn-sm" data-action="download">
             ${icon('download', 15)}
-            <span>Baixar</span>
+            <span>${escapeHtml(copy.download)}</span>
           </button>
-          <button type="button" class="icon-btn" data-action="close" aria-label="Fechar">
+          <button type="button" class="icon-btn" data-action="close" aria-label="${escapeHtml(copy.closeAriaLabel)}">
             ${icon('x', 19)}
           </button>
         </div>
       </div>
       <div class="lightbox-body" data-action="backdrop">
         <img src="${escapeHtml(safeImg)}" alt="${escapeHtml(payload.title)}" data-action="zoom" />
-        ${showHint ? '<div class="lightbox-hint" aria-hidden="true">Clique na imagem para ampliar · Esc para fechar</div>' : ''}
+        ${showHint ? `<div class="lightbox-hint" aria-hidden="true">${escapeHtml(copy.hint)}</div>` : ''}
       </div>
     `;
 
