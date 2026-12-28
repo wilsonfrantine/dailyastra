@@ -1,6 +1,6 @@
 {
   "name": "dailyastra",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "NASA APOD viewer as a hybrid offline-ready PWA and lightweight Windows desktop app (Tauri 2) for daily wallpapers with zero background footprint.",
   "homepage": "https://wilsonfrantine.github.io/dailyastra/",
   "license": "MIT",
