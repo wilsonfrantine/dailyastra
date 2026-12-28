@@ -125,6 +125,39 @@ window.addEventListener('hashchange', () => {
   void renderCurrentRoute();
 });
 
+function waitForSplashAnimations(
+  splash: HTMLElement,
+  prefersReduced: boolean,
+): Promise<void> {
+  if (prefersReduced) {
+    return new Promise((resolve) => {
+      window.setTimeout(resolve, 120);
+    });
+  }
+
+  const fallbackMs = 1000;
+  const animations =
+    typeof splash.getAnimations === 'function'
+      ? splash.getAnimations({ subtree: true })
+      : [];
+
+  if (animations.length === 0) {
+    return new Promise((resolve) => {
+      window.setTimeout(resolve, fallbackMs);
+    });
+  }
+
+  const animationsFinished = Promise.allSettled(
+    animations.map((animation) => animation.finished),
+  ).then(() => undefined);
+
+  const safetyTimeout = new Promise<void>((resolve) => {
+    window.setTimeout(resolve, 2000);
+  });
+
+  return Promise.race([animationsFinished, safetyTimeout]);
+}
+
 function initBootSplash(readyPromise: Promise<void>): void {
   const splash = document.getElementById('appSplash');
   if (!splash) return;
@@ -132,27 +165,26 @@ function initBootSplash(readyPromise: Promise<void>): void {
   const prefersReduced =
     typeof window !== 'undefined' &&
     window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  const minMs = prefersReduced ? 120 : 720;
-  const maxMs = prefersReduced ? 450 : 1450;
-  const startedAt = performance.now();
+  const maxReadyMs = prefersReduced ? 450 : 1450;
   let dismissed = false;
 
-  const dismiss = (fast = false): void => {
+  const dismiss = (): void => {
     if (dismissed) return;
     dismissed = true;
-    if (fast) splash.classList.add('is-fast-exit');
     splash.classList.add('is-hidden');
-    window.setTimeout(() => splash.remove(), fast ? 180 : 420);
+    window.setTimeout(() => splash.remove(), 420);
   };
 
-  splash.addEventListener('click', () => dismiss(true), { once: true });
-  window.setTimeout(() => dismiss(false), maxMs);
-
-  void readyPromise.finally(() => {
-    const elapsed = performance.now() - startedAt;
-    const remaining = Math.max(0, minMs - elapsed);
-    window.setTimeout(() => dismiss(false), remaining);
+  const animationDone = waitForSplashAnimations(splash, prefersReduced);
+  const readyDone = new Promise<void>((resolve) => {
+    const timer = window.setTimeout(resolve, maxReadyMs);
+    void readyPromise.finally(() => {
+      window.clearTimeout(timer);
+      resolve();
+    });
   });
+
+  void Promise.all([animationDone, readyDone]).then(() => dismiss());
 }
 
 function initNavbarScrollBehavior(headerEl: HTMLElement): void {

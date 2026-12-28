@@ -115,9 +115,30 @@ select {
 }
 
 .app-shell {
+  position: relative;
+  z-index: 1;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+}
+
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(1px 1px at 24px 36px, rgba(244, 241, 234, 0.24), transparent 100%),
+    radial-gradient(1.2px 1.2px at 142px 88px, rgba(217, 185, 124, 0.22), transparent 100%),
+    radial-gradient(1px 1px at 218px 176px, rgba(244, 241, 234, 0.16), transparent 100%),
+    radial-gradient(1px 1px at 78px 198px, rgba(244, 241, 234, 0.18), transparent 100%),
+    radial-gradient(1px 1px at 264px 52px, rgba(244, 241, 234, 0.14), transparent 100%),
+    radial-gradient(1.2px 1.2px at 112px 144px, rgba(217, 185, 124, 0.15), transparent 100%),
+    radial-gradient(1px 1px at 312px 218px, rgba(244, 241, 234, 0.2), transparent 100%),
+    radial-gradient(1px 1px at 44px 124px, rgba(244, 241, 234, 0.12), transparent 100%);
+  background-size: 340px 260px;
+  opacity: 0.72;
 }
 
 /* Header */
@@ -1274,12 +1295,52 @@ details[open] > summary .disclosure-chevron {
   place-items: center;
   padding: 24px;
   cursor: default;
-  background: radial-gradient(
-    circle at 50% 45%,
-    rgba(217, 185, 124, 0.09),
-    #09090b 62%
-  );
+  overflow: hidden;
+  background:
+    radial-gradient(
+      circle at 50% 45%,
+      rgba(217, 185, 124, 0.09),
+      #09090b 62%
+    ),
+    #09090b;
   transition: opacity 0.36s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.app-splash::before,
+.app-splash::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.app-splash::before {
+  background-image:
+    radial-gradient(1.2px 1.2px at 22px 48px, rgba(244, 241, 234, 0.55), transparent 100%),
+    radial-gradient(1px 1px at 96px 28px, rgba(244, 241, 234, 0.38), transparent 100%),
+    radial-gradient(1.5px 1.5px at 164px 112px, rgba(217, 185, 124, 0.52), transparent 100%),
+    radial-gradient(1px 1px at 238px 66px, rgba(244, 241, 234, 0.42), transparent 100%),
+    radial-gradient(1px 1px at 64px 176px, rgba(244, 241, 234, 0.35), transparent 100%),
+    radial-gradient(1.2px 1.2px at 198px 214px, rgba(244, 241, 234, 0.45), transparent 100%),
+    radial-gradient(1px 1px at 276px 158px, rgba(217, 185, 124, 0.36), transparent 100%),
+    radial-gradient(1px 1px at 128px 236px, rgba(244, 241, 234, 0.32), transparent 100%);
+  background-size: 310px 260px;
+  opacity: 0;
+  animation: splashStars 0.85s ease-out forwards;
+}
+
+.app-splash::after {
+  background-image:
+    radial-gradient(1.6px 1.6px at 74px 92px, rgba(244, 241, 234, 0.62), transparent 100%),
+    radial-gradient(1.8px 1.8px at 268px 42px, rgba(217, 185, 124, 0.6), transparent 100%),
+    radial-gradient(1.4px 1.4px at 188px 184px, rgba(244, 241, 234, 0.48), transparent 100%),
+    radial-gradient(1.5px 1.5px at 312px 234px, rgba(217, 185, 124, 0.46), transparent 100%),
+    radial-gradient(1.2px 1.2px at 42px 248px, rgba(244, 241, 234, 0.4), transparent 100%);
+  background-size: 370px 300px;
+  background-position: 110px 70px;
+  opacity: 0;
+  animation: splashStars 0.78s ease-out 0.12s forwards;
 }
 
 .app-splash.is-hidden {
@@ -1293,6 +1354,7 @@ details[open] > summary .disclosure-chevron {
 
 .app-splash-stage {
   position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1430,10 +1492,22 @@ details[open] > summary .disclosure-chevron {
   to { opacity: 1; transform: translateY(0); }
 }
 
+@keyframes splashStars {
+  0% { opacity: 0; transform: scale(0.985); }
+  65% { opacity: 0.9; transform: scale(1); }
+  100% { opacity: 0.72; transform: scale(1); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .splash-aura,
   .splash-ring {
     display: none;
+  }
+  .app-splash::before,
+  .app-splash::after {
+    animation: none;
+    opacity: 0.55;
+    transform: none;
   }
   .splash-orbit-outer,
   .splash-orbit-tilt,
