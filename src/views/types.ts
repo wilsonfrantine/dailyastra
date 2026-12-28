@@ -10,4 +10,5 @@ export interface ViewContext {
   bridge: PlatformBridge;
   lightbox: Lightbox;
   onStateChange: () => void;
+  onActiveDateChange?: (date: string | undefined) => void;
 }

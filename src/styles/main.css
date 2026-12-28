@@ -1607,6 +1607,35 @@ details[open] > summary .disclosure-chevron {
   gap: 1rem;
 }
 
+.toggle-row[data-permission-row] {
+  border-radius: var(--radius-sm);
+  transition: background-color 0.2s var(--ease), box-shadow 0.2s var(--ease);
+}
+
+.toggle-row.is-highlighted {
+  margin: -0.45rem -0.6rem;
+  padding: 0.45rem 0.6rem;
+  background: var(--warning-soft);
+  box-shadow: 0 0 0 1px rgba(226, 176, 107, 0.55);
+  animation: permission-highlight-pulse 0.75s var(--ease) 2;
+}
+
+.toggle-row.is-highlighted .toggle-label {
+  color: var(--warning);
+}
+
+@keyframes permission-highlight-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 1px rgba(226, 176, 107, 0.55);
+  }
+  50% {
+    box-shadow:
+      0 0 0 3px rgba(226, 176, 107, 0.3),
+      0 0 18px rgba(226, 176, 107, 0.22);
+  }
+}
+
 .toggle-row label {
   display: flex;
   flex-direction: column;

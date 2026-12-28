@@ -29,6 +29,7 @@ export const TAURI_COMMANDS = {
   syncDailyPolicy: 'wallpaper_sync_daily_policy',
   syncFavorites: 'wallpaper_sync_favorites',
   apply: 'wallpaper_apply',
+  openExternalUrl: 'open_external_url',
 } as const;
 
 export function detectRuntime(
@@ -371,6 +372,26 @@ export async function maybeRunDailyWallpaperAutoSync(
   }
 
   return result;
+}
+
+export async function openExternalUrl(
+  url: string,
+  win: WindowWithTauriLike = window as unknown as WindowWithTauriLike,
+): Promise<boolean> {
+  const safeUrl = sanitizeHttpUrl(url);
+  if (!safeUrl) return false;
+
+  if (detectRuntime(win) === 'tauri-desktop') {
+    await invokeTauri<void>(
+      TAURI_COMMANDS.openExternalUrl,
+      { url: safeUrl },
+      win,
+    );
+    return true;
+  }
+
+  window.open(safeUrl, '_blank', 'noopener,noreferrer');
+  return true;
 }
 
 export const defaultPlatformBridge = createPlatformBridge();

@@ -6,6 +6,7 @@ import {
   WebWallpaperBridge,
   detectRuntime,
   maybeRunDailyWallpaperAutoSync,
+  openExternalUrl,
   type WindowWithTauriLike,
 } from './bridge';
 
@@ -257,6 +258,31 @@ describe('platform bridge & wallpaper policy', () => {
     await bridge.syncFavorites(['2026-12-20', '2026-12-25']);
     expect(invoke).toHaveBeenCalledWith(TAURI_COMMANDS.syncFavorites, {
       favoriteDates: ['2026-12-20', '2026-12-25'],
+    });
+  });
+
+  it('openExternalUrl invokes native command in Tauri and rejects unsafe schemes', async () => {
+    const invoke = vi.fn(async () => undefined);
+    const mockWin: WindowWithTauriLike = {
+      __TAURI_INTERNALS__: {
+        invoke: invoke as <T>(
+          cmd: string,
+          args?: Record<string, unknown>,
+        ) => Promise<T>,
+      },
+    };
+
+    const unsafe = await openExternalUrl('javascript:alert(1)', mockWin);
+    expect(unsafe).toBe(false);
+    expect(invoke).not.toHaveBeenCalled();
+
+    const ok = await openExternalUrl(
+      'https://github.com/wilsonfrantine/dailyastra/releases/latest',
+      mockWin,
+    );
+    expect(ok).toBe(true);
+    expect(invoke).toHaveBeenCalledWith(TAURI_COMMANDS.openExternalUrl, {
+      url: 'https://github.com/wilsonfrantine/dailyastra/releases/latest',
     });
   });
 });

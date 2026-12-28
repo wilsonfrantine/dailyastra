@@ -8,7 +8,7 @@ import {
   type DailyWallpaperPolicy,
   type WallpaperFitMode,
 } from '../platform/types';
-import { navigateTo } from '../router';
+import { formatRouteHash, navigateTo } from '../router';
 import { appendAppliedHistory } from '../services/storage';
 import type { ApodEntry } from '../types/apod';
 import {
@@ -78,6 +78,7 @@ export async function renderWallpaperView(
   let presetMenuOpen = false;
   let blurPanelOpen = false;
   let moreOptionsOpen = false;
+  let permissionHighlighted = false;
   const fetchedRecentDates = new Set<string>();
 
   const candidateImages = [
@@ -389,7 +390,7 @@ export async function renderWallpaperView(
                 />
               </div>
 
-              <div class="toggle-row">
+              <div class="toggle-row ${permissionHighlighted ? 'is-highlighted' : ''}" data-permission-row>
                 <label for="opt-permission">
                   <span class="toggle-label">${escapeHtml(msg.permissionLabel)}</span>
                   <span class="toggle-hint">${escapeHtml(msg.permissionHint)}</span>
@@ -819,6 +820,14 @@ export async function renderWallpaperView(
         const found = candidateImages.find((item) => item.date === pickedDate);
         if (found) {
           selectedEntry = found;
+          ctx.onActiveDateChange?.(found.date);
+          const nextHash = formatRouteHash({
+            name: 'wallpaper',
+            date: found.date,
+          });
+          if (window.location.hash !== nextHash) {
+            window.history.replaceState(null, '', nextHash);
+          }
           render();
         }
       });
@@ -841,6 +850,9 @@ export async function renderWallpaperView(
       .querySelector<HTMLInputElement>('[data-action="toggle-permission"]')
       ?.addEventListener('change', async (event) => {
         const checked = (event.currentTarget as HTMLInputElement).checked;
+        if (checked) {
+          permissionHighlighted = false;
+        }
         policy = checked
           ? await ctx.bridge.requestPermission()
           : await ctx.bridge.revokePermission();
@@ -857,6 +869,7 @@ export async function renderWallpaperView(
       ?.addEventListener('change', async (event) => {
         const checked = (event.currentTarget as HTMLInputElement).checked;
         if (checked && policy.permission !== 'granted') {
+          permissionHighlighted = false;
           policy = await ctx.bridge.requestPermission();
           ctx.onStateChange();
         }
@@ -885,10 +898,6 @@ export async function renderWallpaperView(
         btn.disabled = true;
         if (labelEl) labelEl.textContent = msg.applying;
         try {
-          if (policy.permission !== 'granted') {
-            policy = await ctx.bridge.requestPermission();
-            ctx.onStateChange();
-          }
           const result = await ctx.bridge.applyWallpaper({
             date: selectedEntry.date,
             title: selectedEntry.title,
@@ -898,8 +907,24 @@ export async function renderWallpaperView(
             mediaType: selectedEntry.media_type,
           });
           policy = await ctx.bridge.getPolicy();
+          const needsPermission =
+            !result.ok && policy.permission !== 'granted';
+          if (needsPermission) {
+            moreOptionsOpen = true;
+            permissionHighlighted = true;
+          }
           showToast(result.message, result.ok ? 'success' : 'warning');
           render();
+          if (needsPermission) {
+            const permRow = ctx.container.querySelector<HTMLElement>(
+              '[data-permission-row]',
+            );
+            const permToggle = ctx.container.querySelector<HTMLInputElement>(
+              '#opt-permission',
+            );
+            permRow?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            permToggle?.focus({ preventScroll: true });
+          }
         } finally {
           btn.disabled = false;
         }
@@ -951,12 +976,7 @@ export async function renderWallpaperView(
       .forEach((btn) => {
         btn.addEventListener('click', () => {
           const date = btn.dataset.date;
-          if (!date) return;
-          if (date === selectedEntry.date) {
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-            return;
-          }
-          navigateTo({ name: 'wallpaper', date });
+          if (date) navigateTo({ name: 'home', date });
         });
       });
 

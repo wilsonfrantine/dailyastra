@@ -6,11 +6,13 @@ import { getLocale, subscribeLocale, t } from './i18n';
 import {
   defaultPlatformBridge,
   maybeRunDailyWallpaperAutoSync,
+  openExternalUrl,
 } from './platform/bridge';
 import { parseHashRoute } from './router';
 import { defaultApodService } from './services/apod';
 import { pwaManager } from './services/pwa';
 import { defaultStorage } from './services/storage';
+import { sanitizeHttpUrl } from './utils/html';
 import { renderFavoritesView } from './views/favoritesView';
 import { renderHomeView } from './views/homeView';
 import { renderSettingsView } from './views/settingsView';
@@ -47,6 +49,7 @@ appRoot.appendChild(shell);
 
 const lightbox = new Lightbox();
 let renderSeq = 0;
+let activeDate: string | undefined;
 
 async function syncNavbar(): Promise<void> {
   const route = parseHashRoute(window.location.hash);
@@ -57,12 +60,20 @@ async function syncNavbar(): Promise<void> {
     runtime: defaultPlatformBridge.runtime,
     wallpaperPermission: policy.permission,
     favoritesCount,
+    activeDate,
   });
 }
 
 async function renderCurrentRoute(): Promise<void> {
   const currentSeq = ++renderSeq;
   const route = parseHashRoute(window.location.hash);
+
+  if (route.name === 'home') {
+    activeDate = route.date;
+  } else if (route.name === 'wallpaper' && route.date) {
+    activeDate = route.date;
+  }
+
   await syncNavbar();
 
   if (currentSeq !== renderSeq) return;
@@ -76,6 +87,10 @@ async function renderCurrentRoute(): Promise<void> {
     onStateChange: () => {
       void syncNavbar();
     },
+    onActiveDateChange: (date: string | undefined) => {
+      activeDate = date;
+      void syncNavbar();
+    },
   };
 
   switch (route.name) {
@@ -83,7 +98,7 @@ async function renderCurrentRoute(): Promise<void> {
       await renderHomeView(ctx, route.date);
       break;
     case 'wallpaper':
-      await renderWallpaperView(ctx, route.date);
+      await renderWallpaperView(ctx, route.date ?? activeDate);
       break;
     case 'favorites':
       renderFavoritesView(ctx, route.tab);
@@ -217,7 +232,28 @@ function initNavbarScrollBehavior(headerEl: HTMLElement): void {
   );
 }
 
+function initDesktopExternalLinks(): void {
+  if (!defaultPlatformBridge.supportsNativeWallpaper) return;
+
+  document.addEventListener('click', (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const anchor = target.closest<HTMLAnchorElement>('a[href][target="_blank"]');
+    if (!anchor) return;
+    const rawHref = anchor.getAttribute('href');
+    if (!rawHref) return;
+    const safeUrl = sanitizeHttpUrl(rawHref);
+    if (!safeUrl) return;
+
+    event.preventDefault();
+    void openExternalUrl(safeUrl).catch(() => {
+      showToast('Não foi possível abrir o link no navegador.', 'warning');
+    });
+  });
+}
+
 const initialRenderPromise = renderCurrentRoute();
+initDesktopExternalLinks();
 initNavbarScrollBehavior(navbarEl);
 initBootSplash(initialRenderPromise);
 void checkDesktopAutoWallpaper();

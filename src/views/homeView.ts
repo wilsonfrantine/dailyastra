@@ -1,7 +1,7 @@
 import { icon } from '../components/icons';
 import { showToast } from '../components/toast';
 import { formatDateForLocale, getLocale, t } from '../i18n';
-import { navigateTo } from '../router';
+import { formatRouteHash, navigateTo } from '../router';
 import {
   translateApodEntry,
   type TranslatedApodText,
@@ -193,6 +193,13 @@ export async function renderHomeView(
     const msg = t().home;
     const shouldTranslate = locale === 'pt-BR';
     const { entry } = result;
+    if (opts?.random) {
+      ctx.onActiveDateChange?.(entry.date);
+      const nextHash = formatRouteHash({ name: 'home', date: entry.date });
+      if (window.location.hash !== nextHash) {
+        window.history.replaceState(null, '', nextHash);
+      }
+    }
     const formattedDate = formatDateForLocale(entry.date, locale);
     const isFav = ctx.storage.isFavorite(entry.date);
     const prevDate = shiftApodDate(entry.date, -1, today);

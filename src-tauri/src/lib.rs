@@ -108,6 +108,56 @@ async fn wallpaper_download_image(
     .map_err(|e| format!("Falha interna ao baixar imagem: {e}"))?
 }
 
+fn validate_external_url(url: &str) -> Result<String, String> {
+    let trimmed = url.trim();
+    if trimmed.is_empty() {
+        return Err("Endereço vazio.".to_string());
+    }
+    if trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Err("Endereço inválido.".to_string());
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if !lower.starts_with("https://") && !lower.starts_with("http://") {
+        return Err("Apenas links http:// ou https:// são permitidos.".to_string());
+    }
+    Ok(trimmed.to_string())
+}
+
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    let safe_url = validate_external_url(&url)?;
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        std::process::Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", &safe_url])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| format!("Não foi possível abrir o navegador: {e}"))?;
+        return Ok(());
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(&safe_url)
+            .spawn()
+            .map_err(|e| format!("Não foi possível abrir o navegador: {e}"))?;
+        return Ok(());
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(&safe_url)
+            .spawn()
+            .map_err(|e| format!("Não foi possível abrir o navegador: {e}"))?;
+        return Ok(());
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -119,7 +169,35 @@ pub fn run() {
             wallpaper_sync_favorites,
             wallpaper_apply,
             wallpaper_download_image,
+            open_external_url,
         ])
         .run(tauri::generate_context!())
         .expect("erro ao executar o aplicativo DailyAstra");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_external_url;
+
+    #[test]
+    fn allows_http_and_https_urls() {
+        assert_eq!(
+            validate_external_url("https://github.com/wilsonfrantine/dailyastra/releases/latest")
+                .unwrap(),
+            "https://github.com/wilsonfrantine/dailyastra/releases/latest"
+        );
+        assert_eq!(
+            validate_external_url("  http://example.com/a?b=1&c=2  ").unwrap(),
+            "http://example.com/a?b=1&c=2"
+        );
+    }
+
+    #[test]
+    fn rejects_non_http_and_malformed_urls() {
+        assert!(validate_external_url("").is_err());
+        assert!(validate_external_url("javascript:alert(1)").is_err());
+        assert!(validate_external_url("file:///C:/Windows/System32/cmd.exe").is_err());
+        assert!(validate_external_url("https://example.com\nfoo").is_err());
+        assert!(validate_external_url("https://example.com bad").is_err());
+    }
 }
