@@ -11,4 +11,6 @@ export interface ViewContext {
   lightbox: Lightbox;
   onStateChange: () => void;
   onActiveDateChange?: (date: string | undefined) => void;
+  isStale?: () => boolean;
+  onCleanup?: (cleanup: () => void) => void;
 }

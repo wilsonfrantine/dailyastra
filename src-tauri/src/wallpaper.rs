@@ -117,7 +117,10 @@ pub fn extract_date_from_filename(name: &str) -> Option<&str> {
     if !KNOWN_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()) {
         return None;
     }
-    let date = stem.strip_suffix("-blur").unwrap_or(stem);
+    let date = stem
+        .strip_suffix("-blur")
+        .or_else(|| stem.strip_suffix("-hd"))
+        .unwrap_or(stem);
     if validate_date(date).is_ok() {
         Some(date)
     } else {
@@ -125,9 +128,17 @@ pub fn extract_date_from_filename(name: &str) -> Option<&str> {
     }
 }
 
-fn find_cached_wallpaper(dir: &Path, date: &str) -> Option<PathBuf> {
+pub fn wallpaper_cache_filename(date: &str, ext: &str, is_hd: bool) -> String {
+    if is_hd {
+        format!("apod-{date}-hd.{ext}")
+    } else {
+        format!("apod-{date}.{ext}")
+    }
+}
+
+fn find_cached_wallpaper(dir: &Path, date: &str, is_hd: bool) -> Option<PathBuf> {
     for ext in KNOWN_EXTENSIONS {
-        let candidate = dir.join(format!("apod-{date}.{ext}"));
+        let candidate = dir.join(wallpaper_cache_filename(date, ext, is_hd));
         if let Ok(meta) = fs::metadata(&candidate) {
             if meta.is_file() && meta.len() > 0 {
                 return Some(candidate);
@@ -135,6 +146,20 @@ fn find_cached_wallpaper(dir: &Path, date: &str) -> Option<PathBuf> {
         }
     }
     None
+}
+
+/// Resolve o arquivo ativo em cache (priorizando `-blur.jpg` quando `fit_mode == "blur"`
+/// e `-hd.{ext}` antes da versão padrão) para evitar que o prune apague o papel de parede em uso.
+pub fn find_active_wallpaper_path(dir: &Path, date: &str, fit_mode: &str) -> Option<PathBuf> {
+    if fit_mode == "blur" {
+        let blur_path = dir.join(format!("apod-{date}-blur.jpg"));
+        if let Ok(meta) = fs::metadata(&blur_path) {
+            if meta.is_file() && meta.len() > 0 {
+                return Some(blur_path);
+            }
+        }
+    }
+    find_cached_wallpaper(dir, date, true).or_else(|| find_cached_wallpaper(dir, date, false))
 }
 
 fn download_image(url: &str, dest_path: &Path) -> Result<(), String> {
@@ -438,7 +463,8 @@ pub fn apply_wallpaper_entry(
 
     validate_date(&request.date)?;
 
-    let chosen_url = if policy.prefer_hd {
+    let use_hd = policy.prefer_hd && request.hd_url.is_some();
+    let chosen_url = if use_hd {
         request.hd_url.as_deref().unwrap_or(&request.image_url)
     } else {
         &request.image_url
@@ -450,11 +476,11 @@ pub fn apply_wallpaper_entry(
     fs::create_dir_all(&cache_dir)
         .map_err(|e| format!("Falha ao preparar pasta de imagens: {e}"))?;
 
-    let raw_target_path = if let Some(cached) = find_cached_wallpaper(&cache_dir, &request.date) {
+    let raw_target_path = if let Some(cached) = find_cached_wallpaper(&cache_dir, &request.date, use_hd) {
         cached
     } else {
         let ext = infer_extension(chosen_url);
-        let dest = cache_dir.join(format!("apod-{}.{ext}", request.date));
+        let dest = cache_dir.join(wallpaper_cache_filename(&request.date, ext, use_hd));
         download_image(chosen_url, &dest)?;
         dest
     };
@@ -874,8 +900,30 @@ mod tests {
     #[test]
     fn extracts_date_from_composed_blur_filename() {
         assert_eq!(extract_date_from_filename("apod-2026-12-26-blur.jpg"), Some("2026-12-26"));
+        assert_eq!(extract_date_from_filename("apod-2026-12-26-hd.jpg"), Some("2026-12-26"));
         assert_eq!(extract_date_from_filename("apod-2026-12-26.png"), Some("2026-12-26"));
         assert_eq!(extract_date_from_filename("apod-invalid-blur.jpg"), None);
+    }
+
+    #[test]
+    fn differentiates_standard_and_hd_cache_files() {
+        let dir = make_temp_dir("hd-cache");
+        let std_file = dir.join("apod-2026-12-26.jpg");
+        let hd_file = dir.join("apod-2026-12-26-hd.png");
+        fs::write(&std_file, b"std").unwrap();
+
+        assert_eq!(find_cached_wallpaper(&dir, "2026-12-26", false), Some(std_file.clone()));
+        assert_eq!(find_cached_wallpaper(&dir, "2026-12-26", true), None);
+
+        fs::write(&hd_file, b"hd").unwrap();
+        assert_eq!(find_cached_wallpaper(&dir, "2026-12-26", true), Some(hd_file.clone()));
+
+        let blur_file = dir.join("apod-2026-12-26-blur.jpg");
+        fs::write(&blur_file, b"blur").unwrap();
+        assert_eq!(find_active_wallpaper_path(&dir, "2026-12-26", "blur"), Some(blur_file));
+        assert_eq!(find_active_wallpaper_path(&dir, "2026-12-26", "fill"), Some(hd_file));
+
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

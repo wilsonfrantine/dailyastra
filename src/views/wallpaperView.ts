@@ -58,8 +58,10 @@ export async function renderWallpaperView(
   let selectedEntry: ApodEntry;
   try {
     const result = await ctx.apodService.loadApod({ date: requestedDate });
+    if (ctx.isStale?.()) return;
     selectedEntry = result.entry;
   } catch (error) {
+    if (ctx.isStale?.()) return;
     const msg = t().wallpaper;
     const errText =
       error instanceof Error ? error.message : msg.errorDefault;
@@ -75,6 +77,7 @@ export async function renderWallpaperView(
   }
 
   let policy: DailyWallpaperPolicy = await ctx.bridge.getPolicy();
+  if (ctx.isStale?.()) return;
   let presetMenuOpen = false;
   let blurPanelOpen = false;
   let moreOptionsOpen = false;
@@ -988,7 +991,7 @@ export async function renderWallpaperView(
       void ctx.apodService
         .loadApod({ date: item.date })
         .then(({ entry }) => {
-          if (!ctx.container.isConnected) return;
+          if (ctx.isStale?.() || !ctx.container.isConnected) return;
           const thumb = sanitizeHttpUrl(
             entry.media_type === 'image' ? entry.url : entry.thumbnail_url,
           );
@@ -1048,10 +1051,14 @@ export async function renderWallpaperView(
     }
   };
 
+  const removeDocumentListeners = (): void => {
+    document.removeEventListener('click', handleDocumentClick);
+    document.removeEventListener('keydown', handleDocumentKeydown);
+  };
+
   const handleDocumentClick = (event: MouseEvent): void => {
-    if (!ctx.container.isConnected) {
-      document.removeEventListener('click', handleDocumentClick);
-      document.removeEventListener('keydown', handleDocumentKeydown);
+    if (ctx.isStale?.() || !ctx.container.isConnected) {
+      removeDocumentListeners();
       return;
     }
     const dropdown = ctx.container.querySelector('.fit-dropdown');
@@ -1061,9 +1068,8 @@ export async function renderWallpaperView(
   };
 
   const handleDocumentKeydown = (event: KeyboardEvent): void => {
-    if (!ctx.container.isConnected) {
-      document.removeEventListener('click', handleDocumentClick);
-      document.removeEventListener('keydown', handleDocumentKeydown);
+    if (ctx.isStale?.() || !ctx.container.isConnected) {
+      removeDocumentListeners();
       return;
     }
     if (event.key === 'Escape') {
@@ -1073,6 +1079,7 @@ export async function renderWallpaperView(
 
   document.addEventListener('click', handleDocumentClick);
   document.addEventListener('keydown', handleDocumentKeydown);
+  ctx.onCleanup?.(removeDocumentListeners);
 
   render();
 }

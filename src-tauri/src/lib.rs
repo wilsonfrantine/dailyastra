@@ -11,8 +11,8 @@ use policy::{
 };
 use scheduler::sync_scheduled_task;
 use wallpaper::{
-    apply_wallpaper_entry, download_image_to_downloads, prune_wallpaper_cache,
-    WallpaperApplyRequest, WallpaperApplyResponse, MAX_RECENT_NON_FAVORITES,
+    apply_wallpaper_entry, download_image_to_downloads, find_active_wallpaper_path,
+    prune_wallpaper_cache, WallpaperApplyRequest, WallpaperApplyResponse, MAX_RECENT_NON_FAVORITES,
 };
 
 #[tauri::command]
@@ -69,12 +69,10 @@ fn wallpaper_sync_favorites(favorite_dates: Vec<String>) -> Result<(), String> {
     save_policy(&dir, &mut policy)?;
 
     let cache_dir = wallpapers_dir(&dir);
-    let active_path = policy.last_applied_date.as_deref().and_then(|date| {
-        ["jpg", "png", "webp", "bmp"]
-            .iter()
-            .map(|ext| cache_dir.join(format!("apod-{date}.{ext}")))
-            .find(|p| p.is_file())
-    });
+    let active_path = policy
+        .last_applied_date
+        .as_deref()
+        .and_then(|date| find_active_wallpaper_path(&cache_dir, date, &policy.fit_mode));
     prune_wallpaper_cache(
         &cache_dir,
         active_path.as_deref(),

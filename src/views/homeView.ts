@@ -175,19 +175,20 @@ export async function renderHomeView(
     random?: boolean;
   }) => {
     const seq = ++renderSeq;
+    const isCancelled = () => seq !== renderSeq || Boolean(ctx.isStale?.());
     renderLoadingSkeleton(ctx.container);
     let result: ApodLoadResult;
     try {
       result = await ctx.apodService.loadApod(opts);
     } catch (error) {
-      if (seq !== renderSeq) return;
+      if (isCancelled()) return;
       renderErrorState(ctx.container, error, () => {
         void renderContent({ date: opts?.date, forceRefresh: true });
       });
       return;
     }
 
-    if (seq !== renderSeq) return;
+    if (isCancelled()) return;
 
     const locale = getLocale();
     const msg = t().home;
@@ -470,14 +471,14 @@ export async function renderHomeView(
             entry.explanation,
             locale,
           );
-          if (seq !== renderSeq || !titleEl.isConnected) return;
+          if (isCancelled() || !titleEl.isConnected) return;
           cachedTranslation = translated;
           titleEl.textContent = translated.title;
           explanationEl.textContent = translated.explanation;
           showingTranslation = true;
           updateTranslateToggle('translated');
         } catch {
-          if (seq !== renderSeq || !titleEl.isConnected) return;
+          if (isCancelled() || !titleEl.isConnected) return;
           showingTranslation = false;
           updateTranslateToggle('retry');
           if (fromUserClick) {

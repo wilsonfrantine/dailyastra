@@ -50,6 +50,7 @@ appRoot.appendChild(shell);
 const lightbox = new Lightbox();
 let renderSeq = 0;
 let activeDate: string | undefined;
+let activeViewCleanup: (() => void) | null = null;
 
 async function syncNavbar(): Promise<void> {
   const route = parseHashRoute(window.location.hash);
@@ -66,6 +67,9 @@ async function syncNavbar(): Promise<void> {
 
 async function renderCurrentRoute(): Promise<void> {
   const currentSeq = ++renderSeq;
+  activeViewCleanup?.();
+  activeViewCleanup = null;
+
   const route = parseHashRoute(window.location.hash);
 
   if (route.name === 'home') {
@@ -90,6 +94,14 @@ async function renderCurrentRoute(): Promise<void> {
     onActiveDateChange: (date: string | undefined) => {
       activeDate = date;
       void syncNavbar();
+    },
+    isStale: () => currentSeq !== renderSeq,
+    onCleanup: (cleanup: () => void) => {
+      if (currentSeq === renderSeq) {
+        activeViewCleanup = cleanup;
+      } else {
+        cleanup();
+      }
     },
   };
 
