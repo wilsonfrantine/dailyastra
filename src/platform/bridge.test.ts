@@ -125,6 +125,97 @@ describe('platform bridge & wallpaper policy', () => {
     const policy = await bridge.getPolicy();
     expect(policy.lastAppliedDate).toBe('2026-12-26');
     expect(policy.lastAppliedTitle).toBe('Nebula');
+    expect(policy.lastSyncedDate).toBe('2026-12-26');
+    expect(policy.appliedHistory).toHaveLength(1);
+    expect(policy.appliedHistory[0]?.date).toBe('2026-12-26');
+  });
+
+  it('prevents auto-sync from overwriting a manually regressed wallpaper on the same day', async () => {
+    const storage = new DailyAstraStorage(createMemoryStorage());
+    const invoke = vi.fn(async (cmd: string) => {
+      if (cmd === TAURI_COMMANDS.requestPermission) return true;
+      if (cmd === TAURI_COMMANDS.apply) {
+        return { ok: true, message: 'Applied natively' };
+      }
+      return undefined;
+    });
+
+    const mockWin: WindowWithTauriLike = {
+      __TAURI_INTERNALS__: {
+        invoke: invoke as <T>(
+          cmd: string,
+          args?: Record<string, unknown>,
+        ) => Promise<T>,
+      },
+    };
+
+    const bridge = new TauriWallpaperBridge(storage, mockWin);
+    await bridge.requestPermission();
+    await bridge.updatePolicy({
+      autoUpdateDaily: true,
+      lastSyncedDate: '2026-12-28',
+      lastAppliedDate: '2026-12-20',
+      lastAppliedTitle: 'Older Photo',
+    });
+
+    // Mesmo dia já sincronizado não deve sobrescrever a escolha manual anterior.
+    const skippedSameDay = await maybeRunDailyWallpaperAutoSync(bridge, {
+      date: '2026-12-28',
+      title: 'Today Photo',
+      explanation: 'desc',
+      url: 'https://apod.nasa.gov/apod/image/today.jpg',
+      media_type: 'image',
+    });
+    expect(skippedSameDay).toBeNull();
+    expect(invoke).not.toHaveBeenCalledWith(TAURI_COMMANDS.apply, expect.anything());
+
+    // Quando sai uma foto nova (dia seguinte), a sincronização volta a acontecer.
+    const appliedNextDay = await maybeRunDailyWallpaperAutoSync(bridge, {
+      date: '2026-12-29',
+      title: 'Tomorrow Photo',
+      explanation: 'desc',
+      url: 'https://apod.nasa.gov/apod/image/tomorrow.jpg',
+      media_type: 'image',
+    });
+    expect(appliedNextDay?.ok).toBe(true);
+    const updated = await bridge.getPolicy();
+    expect(updated.lastSyncedDate).toBe('2026-12-29');
+    expect(updated.lastAppliedDate).toBe('2026-12-29');
+  });
+
+  it('caps appliedHistory at 10 unique records with most recent first', () => {
+    const storage = new DailyAstraStorage(createMemoryStorage());
+    const history = Array.from({ length: 12 }, (_, idx) => {
+      const day = String(idx + 1).padStart(2, '0');
+      return {
+        date: `2026-12-${day}`,
+        title: `Photo ${day}`,
+        appliedAt: `2026-12-${day}T10:00:00Z`,
+      };
+    }).reverse();
+    history.splice(4, 0, {
+      date: '2026-12-12',
+      title: 'Duplicate Older',
+      appliedAt: '2026-12-12T08:00:00Z',
+    });
+
+    const saved = storage.saveWallpaperPolicy({
+      permission: 'granted',
+      autoUpdateDaily: false,
+      preferHd: true,
+      fitMode: 'fill',
+      skipVideos: true,
+      lastSyncedDate: null,
+      lastAppliedDate: '2026-12-12',
+      lastAppliedTitle: 'Photo 12',
+      lastAppliedAt: '2026-12-12T10:00:00Z',
+      appliedHistory: history,
+    });
+
+    expect(saved.appliedHistory).toHaveLength(10);
+    expect(saved.appliedHistory[0]?.date).toBe('2026-12-12');
+    expect(saved.appliedHistory[0]?.title).toBe('Photo 12');
+    expect(saved.appliedHistory[9]?.date).toBe('2026-12-03');
   });
 
   it('TauriWallpaperBridge hydrates native policy and syncs favorites', async () => {

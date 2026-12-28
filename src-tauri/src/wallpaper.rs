@@ -483,9 +483,7 @@ pub fn apply_wallpaper_entry(
 
     os::apply_os_wallpaper(data_dir, &apply_path, os_fit_mode)?;
 
-    policy.last_applied_date = Some(request.date.clone());
-    policy.last_applied_title = Some(request.title.clone());
-    policy.last_applied_at = Some(current_iso_timestamp());
+    policy.record_applied_wallpaper(&request.date, &request.title, &current_iso_timestamp());
     save_policy(data_dir, policy)?;
 
     prune_wallpaper_cache(

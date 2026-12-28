@@ -48,6 +48,12 @@ fn wallpaper_sync_daily_policy(mut policy: DailyWallpaperPolicy) -> Result<(), S
     if policy.favorite_dates.is_empty() && !existing.favorite_dates.is_empty() {
         policy.favorite_dates = existing.favorite_dates;
     }
+    if policy.applied_history.is_empty() && !existing.applied_history.is_empty() {
+        policy.applied_history = existing.applied_history;
+    }
+    if policy.last_synced_date.is_none() && existing.last_synced_date.is_some() {
+        policy.last_synced_date = existing.last_synced_date;
+    }
     save_policy(&dir, &mut policy)?;
 
     let should_schedule = policy.permission == "granted" && policy.auto_update_daily;

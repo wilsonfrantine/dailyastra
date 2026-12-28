@@ -1,3 +1,5 @@
+import type { Locale } from '../i18n/types';
+
 const TRANSLATION_CACHE_KEY = 'dailyastra:translations:v1';
 const MAX_CHUNK_LENGTH = 420;
 const MAX_CACHED_ENTRIES = 60;
@@ -66,26 +68,34 @@ function splitIntoChunks(text: string, maxLen = MAX_CHUNK_LENGTH): string[] {
   return chunks;
 }
 
+export function getTranslationCacheKey(locale: Locale, date: string): string {
+  return `${locale}:${date}`;
+}
+
 async function translateChunk(
   chunk: string,
+  targetLocale: Locale,
   fetchFn: typeof fetch = fetch,
 ): Promise<string> {
   const url = new URL('https://api.mymemory.translated.net/get');
   url.searchParams.set('q', chunk);
-  url.searchParams.set('langpair', 'en|pt-BR');
+  url.searchParams.set('langpair', `en|${targetLocale}`);
 
   const response = await fetchFn(url.toString());
   if (!response.ok) {
-    throw new Error('Falha ao traduzir.');
+    throw new Error('Translation request failed.');
   }
 
   const data = (await response.json()) as {
     responseData?: { translatedText?: string };
     responseStatus?: number;
   };
+  if (typeof data.responseStatus === 'number' && data.responseStatus !== 200) {
+    throw new Error('Translation unavailable.');
+  }
   const translated = data.responseData?.translatedText?.trim();
-  if (!translated) {
-    throw new Error('Tradução indisponível.');
+  if (!translated || /mymemory warning/i.test(translated)) {
+    throw new Error('Translation unavailable.');
   }
   return translated;
 }
@@ -94,20 +104,26 @@ export async function translateApodEntry(
   date: string,
   title: string,
   explanation: string,
+  targetLocale: Locale = 'pt-BR',
   fetchFn: typeof fetch = fetch,
 ): Promise<TranslatedApodText> {
+  if (targetLocale === 'en-US') {
+    return { title, explanation };
+  }
+
   const cache = readCache();
-  const cached = cache[date];
+  const cacheKey = getTranslationCacheKey(targetLocale, date);
+  const cached = cache[cacheKey];
   if (cached?.title && cached?.explanation) {
     return cached;
   }
 
-  const translatedTitle = await translateChunk(title, fetchFn);
+  const translatedTitle = await translateChunk(title, targetLocale, fetchFn);
   const chunks = splitIntoChunks(explanation);
   const translatedChunks: string[] = [];
 
   for (const chunk of chunks) {
-    translatedChunks.push(await translateChunk(chunk, fetchFn));
+    translatedChunks.push(await translateChunk(chunk, targetLocale, fetchFn));
   }
 
   const result: TranslatedApodText = {
@@ -115,7 +131,7 @@ export async function translateApodEntry(
     explanation: translatedChunks.join(' '),
   };
 
-  cache[date] = result;
+  cache[cacheKey] = result;
   writeCache(cache);
   return result;
 }

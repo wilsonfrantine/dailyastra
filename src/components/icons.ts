@@ -6,6 +6,8 @@ export type IconName =
   | 'expand'
   | 'chevronLeft'
   | 'chevronRight'
+  | 'chevronDown'
+  | 'sliders'
   | 'shuffle'
   | 'calendar'
   | 'copy'
@@ -15,7 +17,8 @@ export type IconName =
   | 'monitor'
   | 'sparkles'
   | 'check'
-  | 'globe';
+  | 'globe'
+  | 'windows';
 
 const ICON_PATHS: Record<IconName, string> = {
   star: '<path d="M12 3.2l2.62 5.31 5.86.85-4.24 4.13 1 5.84L12 16.57 6.76 19.33l1-5.84-4.24-4.13 5.86-.85L12 3.2z"/>',
@@ -29,6 +32,9 @@ const ICON_PATHS: Record<IconName, string> = {
     '<path d="M14.5 4.5h5v5"/><path d="M9.5 19.5h-5v-5"/><path d="M19.5 4.5L13.5 10.5"/><path d="M4.5 19.5l6-6"/>',
   chevronLeft: '<path d="M14.5 5.5L8 12l6.5 6.5"/>',
   chevronRight: '<path d="M9.5 5.5L16 12l-6.5 6.5"/>',
+  chevronDown: '<path d="M6.5 9.5L12 15l5.5-5.5"/>',
+  sliders:
+    '<path d="M4 7h10M18 7h2M14 5v4M4 12h4M12 12h8M8 10v4M4 17h12M20 17h0M16 15v4"/>',
   shuffle:
     '<path d="M16.5 4.5h3v3"/><path d="M4 19.5l5.5-5.5"/><path d="M19.5 4.5l-6.2 6.2"/><path d="M16.5 16.5h3v3"/><path d="M4 4.5l15.5 15"/>',
   calendar:
@@ -46,6 +52,8 @@ const ICON_PATHS: Record<IconName, string> = {
   check: '<path d="M5 12.5l4.2 4.2L19 7"/>',
   globe:
     '<circle cx="12" cy="12" r="9"/><path d="M3.5 12h17"/><path d="M12 3a13.5 13.5 0 0 1 0 18 13.5 13.5 0 0 1 0-18"/>',
+  windows:
+    '<rect x="3.5" y="3.5" width="7.5" height="7.5" rx="0.8" fill="currentColor" stroke="none"/><rect x="13" y="3.5" width="7.5" height="7.5" rx="0.8" fill="currentColor" stroke="none"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="0.8" fill="currentColor" stroke="none"/><rect x="13" y="13" width="7.5" height="7.5" rx="0.8" fill="currentColor" stroke="none"/>',
 };
 
 export function icon(name: IconName, size = 16, className = ''): string {

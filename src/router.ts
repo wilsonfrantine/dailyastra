@@ -1,7 +1,7 @@
 export type AppRoute =
   | { name: 'home'; date?: string }
   | { name: 'wallpaper'; date?: string }
-  | { name: 'favorites' }
+  | { name: 'favorites'; tab?: 'favorites' | 'recent' }
   | { name: 'settings' };
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -38,6 +38,11 @@ export function parseHashRoute(hash: string): AppRoute {
   }
 
   if (normalizedPath === '/favorites') {
+    const params = new URLSearchParams(rawQuery);
+    const tabParam = params.get('tab')?.trim();
+    if (tabParam === 'recent') {
+      return { name: 'favorites', tab: 'recent' };
+    }
     return { name: 'favorites' };
   }
 
@@ -55,7 +60,7 @@ export function formatRouteHash(route: AppRoute): string {
     case 'wallpaper':
       return route.date ? `#/wallpaper?date=${route.date}` : '#/wallpaper';
     case 'favorites':
-      return '#/favorites';
+      return route.tab === 'recent' ? '#/favorites?tab=recent' : '#/favorites';
     case 'settings':
       return '#/settings';
   }

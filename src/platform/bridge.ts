@@ -1,4 +1,8 @@
-import { DailyAstraStorage, defaultStorage } from '../services/storage';
+import {
+  DailyAstraStorage,
+  appendAppliedHistory,
+  defaultStorage,
+} from '../services/storage';
 import type { ApodEntry } from '../types/apod';
 import { sanitizeHttpUrl } from '../utils/html';
 import type {
@@ -291,11 +295,17 @@ export class TauriWallpaperBridge implements PlatformBridge {
       );
 
       if (response?.ok) {
+        const appliedAt = new Date().toISOString();
         this.storage.saveWallpaperPolicy({
           ...policy,
           lastAppliedDate: request.date,
           lastAppliedTitle: request.title,
-          lastAppliedAt: new Date().toISOString(),
+          lastAppliedAt: appliedAt,
+          appliedHistory: appendAppliedHistory(policy.appliedHistory, {
+            date: request.date,
+            title: request.title,
+            appliedAt,
+          }),
         });
       }
 
@@ -343,10 +353,11 @@ export async function maybeRunDailyWallpaperAutoSync(
   if (!bridge.supportsNativeWallpaper) return null;
   const policy = await bridge.getPolicy();
   if (policy.permission !== 'granted' || !policy.autoUpdateDaily) return null;
-  if (policy.lastAppliedDate === entry.date) return null;
+  const referenceDate = policy.lastSyncedDate ?? policy.lastAppliedDate;
+  if (referenceDate && entry.date <= referenceDate) return null;
   if (entry.media_type === 'video' && policy.skipVideos) return null;
 
-  return bridge.applyWallpaper({
+  const result = await bridge.applyWallpaper({
     date: entry.date,
     title: entry.title,
     imageUrl: entry.url,
@@ -354,6 +365,12 @@ export async function maybeRunDailyWallpaperAutoSync(
     fitMode: policy.fitMode,
     mediaType: entry.media_type,
   });
+
+  if (result.ok) {
+    await bridge.updatePolicy({ lastSyncedDate: entry.date });
+  }
+
+  return result;
 }
 
 export const defaultPlatformBridge = createPlatformBridge();

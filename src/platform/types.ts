@@ -28,15 +28,23 @@ export const DEFAULT_BLUR_BACKDROP_OPTIONS: BlurBackdropOptions = {
   positionY: 0,
 };
 
+export interface AppliedWallpaperRecord {
+  date: string;
+  title: string;
+  appliedAt: string;
+}
+
 export interface DailyWallpaperPolicy {
   permission: WallpaperPermissionState;
   autoUpdateDaily: boolean;
   preferHd: boolean;
   fitMode: WallpaperFitMode;
   skipVideos: boolean;
+  lastSyncedDate: string | null;
   lastAppliedDate: string | null;
   lastAppliedTitle: string | null;
   lastAppliedAt: string | null;
+  appliedHistory: AppliedWallpaperRecord[];
   blurBackdrop?: BlurBackdropOptions;
 }
 
@@ -77,7 +85,9 @@ export const DEFAULT_WALLPAPER_POLICY: DailyWallpaperPolicy = {
   preferHd: true,
   fitMode: 'fill',
   skipVideos: true,
+  lastSyncedDate: null,
   lastAppliedDate: null,
   lastAppliedTitle: null,
   lastAppliedAt: null,
+  appliedHistory: [],
 };

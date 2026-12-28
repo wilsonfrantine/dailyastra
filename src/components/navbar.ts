@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import type { RuntimeTarget, WallpaperPermissionState } from '../platform/types';
 import type { AppRoute } from '../router';
 
@@ -9,6 +10,7 @@ export interface NavbarState {
 }
 
 export function renderNavbar(container: HTMLElement, state: NavbarState): void {
+  const msg = t().nav;
   const countBadge =
     state.favoritesCount > 0
       ? `<span class="nav-count">${state.favoritesCount}</span>`
@@ -21,18 +23,18 @@ export function renderNavbar(container: HTMLElement, state: NavbarState): void {
         <img src="./icons/favicon.svg" alt="" />
         <span>DailyAstra</span>
       </a>
-      <nav class="nav-links" aria-label="Navegação principal">
+      <nav class="nav-links" aria-label="${msg.ariaLabel}">
         <a class="nav-link ${state.route.name === 'home' ? 'active' : ''}" href="#/">
-          Hoje
+          ${msg.explore}
         </a>
         <a class="nav-link ${state.route.name === 'wallpaper' ? 'active' : ''}" href="#/wallpaper">
-          Papel de parede
+          ${msg.wallpaper}
         </a>
         <a class="nav-link ${state.route.name === 'favorites' ? 'active' : ''}" href="#/favorites">
-          Favoritos${countBadge}
+          ${msg.favorites}${countBadge}
         </a>
         <a class="nav-link ${state.route.name === 'settings' ? 'active' : ''}" href="#/settings">
-          Ajustes
+          ${msg.settings}
         </a>
       </nav>
     </div>

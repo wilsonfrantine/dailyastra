@@ -1,26 +1,29 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="DailyAstra">
   <defs>
-    <radialGradient id="bg" cx="50%" cy="42%" r="65%">
-      <stop offset="0%" stop-color="#172554" />
-      <stop offset="55%" stop-color="#0b1120" />
-      <stop offset="100%" stop-color="#070b14" />
+    <radialGradient id="bg" cx="50%" cy="46%" r="54%">
+      <stop offset="0%" stop-color="#2a251b" />
+      <stop offset="55%" stop-color="#111114" />
+      <stop offset="100%" stop-color="#09090b" />
     </radialGradient>
-    <linearGradient id="orbit" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#38bdf8" />
-      <stop offset="100%" stop-color="#818cf8" />
+    <radialGradient id="aura" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#d9b97c" stop-opacity="0.24" />
+      <stop offset="100%" stop-color="#d9b97c" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="orbit" x1="14%" y1="78%" x2="86%" y2="22%">
+      <stop offset="0%" stop-color="#d9b97c" stop-opacity="0.58" />
+      <stop offset="55%" stop-color="#d9b97c" stop-opacity="0.95" />
+      <stop offset="100%" stop-color="#f4f1ea" stop-opacity="0.95" />
     </linearGradient>
-    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#e0f2fe" stop-opacity="1" />
-      <stop offset="45%" stop-color="#38bdf8" stop-opacity="0.7" />
-      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0" />
+    <radialGradient id="moonGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#d9b97c" stop-opacity="0.4" />
+      <stop offset="100%" stop-color="#d9b97c" stop-opacity="0" />
     </radialGradient>
   </defs>
-  <rect width="512" height="512" rx="112" fill="url(#bg)" />
-  <circle cx="256" cy="256" r="146" fill="none" stroke="url(#orbit)" stroke-width="18" stroke-opacity="0.28" />
-  <ellipse cx="256" cy="256" rx="168" ry="68" fill="none" stroke="url(#orbit)" stroke-width="16" transform="rotate(-28 256 256)" />
-  <circle cx="256" cy="256" r="108" fill="url(#glow)" />
-  <path d="M256 118 L280 232 L394 256 L280 280 L256 394 L232 280 L118 256 L232 232 Z" fill="#f8fafc" />
-  <circle cx="386" cy="182" r="18" fill="#38bdf8" />
-  <circle cx="144" cy="146" r="7" fill="#c7d2fe" opacity="0.85" />
-  <circle cx="390" cy="360" r="8" fill="#7dd3fc" opacity="0.8" />
+  <circle cx="256" cy="256" r="238" fill="url(#bg)" stroke="#d9b97c" stroke-opacity="0.34" stroke-width="5.5" />
+  <circle cx="256" cy="256" r="170" fill="url(#aura)" />
+  <circle cx="256" cy="256" r="146" fill="none" stroke="#d9b97c" stroke-opacity="0.34" stroke-width="6.5" />
+  <ellipse cx="256" cy="256" rx="176.6" ry="65.3" fill="none" stroke="url(#orbit)" stroke-width="11" transform="rotate(-28 256 256)" />
+  <path d="M256 107.8 L278.3 233.7 L404.2 256 L278.3 278.3 L256 404.2 L233.7 278.3 L107.8 256 L233.7 233.7 Z" fill="#f4f1ea" />
+  <circle cx="390.4" cy="179.2" r="38" fill="url(#moonGlow)" />
+  <circle cx="390.4" cy="179.2" r="16.1" fill="#d9b97c" />
 </svg>

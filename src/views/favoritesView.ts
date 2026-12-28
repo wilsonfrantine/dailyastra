@@ -1,38 +1,185 @@
 import { icon } from '../components/icons';
 import { showToast } from '../components/toast';
+import type { AppliedWallpaperRecord, DailyWallpaperPolicy } from '../platform/types';
 import { navigateTo } from '../router';
-import { formatDatePtBr } from '../utils/date';
+import type { ApodEntry } from '../types/apod';
+import { formatDatePtBr, formatDateTimePtBr } from '../utils/date';
 import { escapeHtml, sanitizeHttpUrl } from '../utils/html';
 import type { ViewContext } from './types';
 
-export function renderFavoritesView(ctx: ViewContext): void {
-  const render = (): void => {
-    const favorites = ctx.storage.getFavorites();
+type FavoritesSubTab = 'favorites' | 'recent';
 
+export function renderFavoritesView(
+  ctx: ViewContext,
+  initialTab: FavoritesSubTab = 'favorites',
+): void {
+  let activeTab: FavoritesSubTab = initialTab;
+  let policy: DailyWallpaperPolicy = ctx.storage.getWallpaperPolicy();
+  const fetchedRecentDates = new Set<string>();
+
+  const getEffectiveHistory = (): AppliedWallpaperRecord[] => {
+    if (policy.appliedHistory && policy.appliedHistory.length > 0) {
+      return policy.appliedHistory;
+    }
+    if (policy.lastAppliedDate) {
+      return [
+        {
+          date: policy.lastAppliedDate,
+          title: policy.lastAppliedTitle ?? formatDatePtBr(policy.lastAppliedDate),
+          appliedAt: policy.lastAppliedAt ?? '',
+        },
+      ];
+    }
+    return [];
+  };
+
+  const resolveEntryForDate = (date: string): ApodEntry | null => {
+    const cached = ctx.storage.getCachedApod(date);
+    if (cached) return cached;
+    const fav = ctx.storage
+      .getFavorites()
+      .find((item) => item.entry.date === date);
+    return fav?.entry ?? null;
+  };
+
+  const renderSubTabs = (favCount: number, recentCount: number): string => `
+    <div class="sub-tabs" role="tablist" aria-label="Seções de favoritos">
+      <button
+        type="button"
+        role="tab"
+        aria-selected="${activeTab === 'favorites'}"
+        class="sub-tab ${activeTab === 'favorites' ? 'active' : ''}"
+        data-action="switch-tab"
+        data-tab="favorites"
+      >
+        Favoritos${favCount > 0 ? ` <span class="sub-tab-count">${favCount}</span>` : ''}
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected="${activeTab === 'recent'}"
+        class="sub-tab ${activeTab === 'recent' ? 'active' : ''}"
+        data-action="switch-tab"
+        data-tab="recent"
+      >
+        Recentes na tela${recentCount > 0 ? ` <span class="sub-tab-count">${recentCount}</span>` : ''}
+      </button>
+    </div>
+  `;
+
+  const bindTabListeners = (): void => {
+    ctx.container
+      .querySelectorAll<HTMLButtonElement>('[data-action="switch-tab"]')
+      .forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const nextTab = btn.dataset.tab as FavoritesSubTab;
+          if (nextTab === 'favorites' || nextTab === 'recent') {
+            activeTab = nextTab;
+            render();
+          }
+        });
+      });
+  };
+
+  const renderRecentTab = (history: AppliedWallpaperRecord[]): string => {
+    if (history.length === 0) {
+      return `
+        <div class="empty-state">
+          <div class="empty-icon">${icon('monitor', 22)}</div>
+          <h2>Nenhuma imagem aplicada ainda</h2>
+          <p>Quando você aplicar ou baixar um papel de parede, os últimos registros aparecem aqui para você rever ou reaplicar.</p>
+          <a class="btn btn-primary" href="#/wallpaper">Abrir Papel de parede</a>
+        </div>
+      `;
+    }
+
+    const isNative = ctx.bridge.supportsNativeWallpaper;
+
+    return `
+      <div class="favorites-grid">
+        ${history
+          .map((item) => {
+            const entry = resolveEntryForDate(item.date);
+            const thumb = entry
+              ? sanitizeHttpUrl(
+                  entry.media_type === 'image' ? entry.url : entry.thumbnail_url,
+                )
+              : null;
+            const isActive = policy.lastAppliedDate === item.date;
+            const displayTitle = entry?.title ?? item.title;
+            const canQuickReapply =
+              isNative &&
+              policy.permission === 'granted' &&
+              entry?.media_type === 'image';
+
+            return `
+              <article class="fav-card ${isActive ? 'is-active-wallpaper' : ''}" data-recent-date="${escapeHtml(item.date)}">
+                <div class="fav-thumb" data-action="open" data-date="${escapeHtml(item.date)}">
+                  ${
+                    thumb
+                      ? `<img src="${escapeHtml(thumb)}" alt="${escapeHtml(displayTitle)}" loading="lazy" />`
+                      : `<div class="fav-thumb-placeholder">${icon('monitor', 20)}</div>`
+                  }
+                  ${
+                    isActive
+                      ? `<span class="recent-active-badge">${isNative ? 'Na tela agora' : 'Última baixada'}</span>`
+                      : ''
+                  }
+                </div>
+                <div class="fav-body">
+                  <div class="fav-date">
+                    ${escapeHtml(formatDatePtBr(item.date))}
+                    ${
+                      item.appliedAt
+                        ? ` · ${escapeHtml(formatDateTimePtBr(item.appliedAt))}`
+                        : ''
+                    }
+                  </div>
+                  <h2 class="fav-title" data-action="open" data-date="${escapeHtml(item.date)}">${escapeHtml(displayTitle)}</h2>
+                  <div class="fav-actions">
+                    ${
+                      canQuickReapply
+                        ? `
+                          <button type="button" class="btn btn-ghost btn-sm" data-action="reapply" data-date="${escapeHtml(item.date)}">
+                            ${icon('monitor', 14)}
+                            <span>${isActive ? 'Reaplicar' : 'Aplicar novamente'}</span>
+                          </button>
+                        `
+                        : `
+                          <button type="button" class="btn btn-ghost btn-sm" data-action="wallpaper" data-date="${escapeHtml(item.date)}">
+                            ${icon('frame', 14)}
+                            <span>Papel de parede</span>
+                          </button>
+                        `
+                    }
+                    <button type="button" class="btn btn-ghost btn-sm" data-action="open" data-date="${escapeHtml(item.date)}">
+                      <span>História</span>
+                    </button>
+                  </div>
+                </div>
+              </article>
+            `;
+          })
+          .join('')}
+      </div>
+    `;
+  };
+
+  const renderFavoritesTab = (
+    favorites: ReturnType<typeof ctx.storage.getFavorites>,
+  ): string => {
     if (favorites.length === 0) {
-      ctx.container.innerHTML = `
+      return `
         <div class="empty-state">
           <div class="empty-icon">${icon('star', 22)}</div>
           <h2>Suas fotos favoritas aparecem aqui</h2>
           <p>Toque em Salvar em qualquer imagem do dia para guardar o céu que quiser rever.</p>
-          <a class="btn btn-primary" href="#/">Ver a foto de hoje</a>
+          <a class="btn btn-primary" href="#/">Explorar a foto de hoje</a>
         </div>
       `;
-      return;
     }
 
-    const subtitle =
-      favorites.length === 1
-        ? '1 fotografia guardada neste aparelho.'
-        : `${favorites.length} fotografias guardadas neste aparelho.`;
-
-    ctx.container.innerHTML = `
-      <div class="page-header wide">
-        <span class="eyebrow">Coleção pessoal</span>
-        <h1 class="page-title">Favoritos</h1>
-        <p class="page-subtitle">${subtitle}</p>
-      </div>
-
+    return `
       <div class="favorites-grid">
         ${favorites
           .map(({ entry }) => {
@@ -67,6 +214,40 @@ export function renderFavoritesView(ctx: ViewContext): void {
           .join('')}
       </div>
     `;
+  };
+
+  const render = (): void => {
+    const favorites = ctx.storage.getFavorites();
+    const history = getEffectiveHistory();
+
+    const subtitle =
+      activeTab === 'favorites'
+        ? favorites.length === 0
+          ? 'Guarde aqui as fotografias que quiser rever.'
+          : favorites.length === 1
+            ? '1 fotografia guardada neste aparelho.'
+            : `${favorites.length} fotografias guardadas neste aparelho.`
+        : history.length === 0
+          ? 'Os últimos papéis de parede aplicados aparecem aqui.'
+          : history.length === 1
+            ? '1 papel de parede recente.'
+            : `Últimos ${history.length} papéis de parede aplicados.`;
+
+    ctx.container.innerHTML = `
+      <div class="page-header wide">
+        <span class="eyebrow">Coleção pessoal</span>
+        <h1 class="page-title">${activeTab === 'favorites' ? 'Favoritos' : 'Recentes na tela'}</h1>
+        <p class="page-subtitle">${subtitle}</p>
+        ${renderSubTabs(favorites.length, history.length)}
+      </div>
+      ${
+        activeTab === 'favorites'
+          ? renderFavoritesTab(favorites)
+          : renderRecentTab(history)
+      }
+    `;
+
+    bindTabListeners();
 
     ctx.container
       .querySelectorAll<HTMLElement>('[data-action="open"]')
@@ -83,6 +264,73 @@ export function renderFavoritesView(ctx: ViewContext): void {
         btn.addEventListener('click', () => {
           const date = btn.dataset.date;
           if (date) navigateTo({ name: 'wallpaper', date });
+        });
+      });
+
+    if (activeTab === 'recent') {
+      history.forEach((item) => {
+        if (resolveEntryForDate(item.date) || fetchedRecentDates.has(item.date)) {
+          return;
+        }
+        fetchedRecentDates.add(item.date);
+        void ctx.apodService
+          .loadApod({ date: item.date })
+          .then(({ entry }) => {
+            if (!ctx.container.isConnected || activeTab !== 'recent') return;
+            const thumb = sanitizeHttpUrl(
+              entry.media_type === 'image' ? entry.url : entry.thumbnail_url,
+            );
+            if (!thumb) return;
+            const card = ctx.container.querySelector<HTMLElement>(
+              `.fav-card[data-recent-date="${item.date}"]`,
+            );
+            if (!card) return;
+            const placeholder = card.querySelector('.fav-thumb-placeholder');
+            if (placeholder) {
+              const img = document.createElement('img');
+              img.src = thumb;
+              img.alt = entry.title;
+              img.loading = 'lazy';
+              placeholder.replaceWith(img);
+            }
+            const titleEl = card.querySelector('.fav-title');
+            if (titleEl && entry.title) {
+              titleEl.textContent = entry.title;
+            }
+          })
+          .catch(() => {
+            // Mantém o placeholder discreto se não for possível carregar a miniatura
+          });
+      });
+    }
+
+    ctx.container
+      .querySelectorAll<HTMLButtonElement>('[data-action="reapply"]')
+      .forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const date = btn.dataset.date;
+          if (!date) return;
+          const entry = resolveEntryForDate(date);
+          if (!entry || entry.media_type !== 'image') {
+            navigateTo({ name: 'wallpaper', date });
+            return;
+          }
+          btn.disabled = true;
+          try {
+            const result = await ctx.bridge.applyWallpaper({
+              date: entry.date,
+              title: entry.title,
+              imageUrl: entry.url,
+              hdUrl: entry.hdurl,
+              fitMode: policy.fitMode,
+              mediaType: entry.media_type,
+            });
+            policy = await ctx.bridge.getPolicy();
+            showToast(result.message, result.ok ? 'success' : 'warning');
+            render();
+          } finally {
+            btn.disabled = false;
+          }
         });
       });
 
@@ -123,4 +371,19 @@ export function renderFavoritesView(ctx: ViewContext): void {
   };
 
   render();
+
+  void ctx.bridge.getPolicy().then((latest) => {
+    policy = latest;
+    if (activeTab === 'recent') {
+      render();
+    } else {
+      const recentCount = getEffectiveHistory().length;
+      const tabBtn = ctx.container.querySelector<HTMLButtonElement>(
+        '[data-action="switch-tab"][data-tab="recent"]',
+      );
+      if (tabBtn) {
+        tabBtn.innerHTML = `Recentes na tela${recentCount > 0 ? ` <span class="sub-tab-count">${recentCount}</span>` : ''}`;
+      }
+    }
+  });
 }

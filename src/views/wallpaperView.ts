@@ -1,15 +1,16 @@
 import { icon } from '../components/icons';
 import { openWindowsAppModal } from '../components/modal';
 import { showToast } from '../components/toast';
+import { formatDateForLocale, getLocale, t } from '../i18n';
 import {
   DEFAULT_BLUR_BACKDROP_OPTIONS,
   type BlurBackdropOptions,
   type DailyWallpaperPolicy,
-  type WallpaperApplyResult,
   type WallpaperFitMode,
 } from '../platform/types';
+import { navigateTo } from '../router';
+import { appendAppliedHistory } from '../services/storage';
 import type { ApodEntry } from '../types/apod';
-import { formatDatePtBr, formatDateTimePtBr } from '../utils/date';
 import {
   downloadApodImage,
   downloadBlurredBackdropWallpaper,
@@ -17,28 +18,41 @@ import {
 import { escapeHtml, sanitizeHttpUrl } from '../utils/html';
 import type { ViewContext } from './types';
 
-const FIT_MODE_OPTIONS: Array<{
+const FIT_MODES: Array<{
   value: WallpaperFitMode;
-  label: string;
   cssObjectFit: string;
 }> = [
-  { value: 'blur', label: 'Fundo desfocado', cssObjectFit: 'contain' },
-  { value: 'fill', label: 'Preencher', cssObjectFit: 'cover' },
-  { value: 'fit', label: 'Ajustar', cssObjectFit: 'contain' },
-  { value: 'stretch', label: 'Esticar', cssObjectFit: 'fill' },
-  { value: 'center', label: 'Centralizar', cssObjectFit: 'none' },
+  { value: 'blur', cssObjectFit: 'contain' },
+  { value: 'fill', cssObjectFit: 'cover' },
+  { value: 'fit', cssObjectFit: 'contain' },
+  { value: 'stretch', cssObjectFit: 'fill' },
+  { value: 'center', cssObjectFit: 'none' },
 ];
+
+function isBlurCustomized(opts: BlurBackdropOptions): boolean {
+  return (
+    opts.featherPercent !== DEFAULT_BLUR_BACKDROP_OPTIONS.featherPercent ||
+    opts.blurAmount !== DEFAULT_BLUR_BACKDROP_OPTIONS.blurAmount ||
+    opts.backdropBrightness !==
+      DEFAULT_BLUR_BACKDROP_OPTIONS.backdropBrightness ||
+    opts.zoom !== DEFAULT_BLUR_BACKDROP_OPTIONS.zoom ||
+    opts.positionX !== DEFAULT_BLUR_BACKDROP_OPTIONS.positionX ||
+    opts.positionY !== DEFAULT_BLUR_BACKDROP_OPTIONS.positionY
+  );
+}
 
 export async function renderWallpaperView(
   ctx: ViewContext,
   requestedDate?: string,
 ): Promise<void> {
   ctx.container.innerHTML = `
-    <div class="page-header wide">
-      <div class="skeleton skeleton-line sm"></div>
-      <div class="skeleton skeleton-line lg"></div>
+    <div class="wallpaper-studio">
+      <div class="wallpaper-topbar">
+        <div class="skeleton skeleton-line sm" style="margin: 0; width: 120px;"></div>
+        <div class="skeleton skeleton-line sm" style="margin: 0; width: 180px;"></div>
+      </div>
+      <div class="skeleton wallpaper-skeleton-stage"></div>
     </div>
-    <div class="skeleton skeleton-stage"></div>
   `;
 
   let selectedEntry: ApodEntry;
@@ -46,23 +60,25 @@ export async function renderWallpaperView(
     const result = await ctx.apodService.loadApod({ date: requestedDate });
     selectedEntry = result.entry;
   } catch (error) {
-    const msg =
-      error instanceof Error
-        ? error.message
-        : 'Não conseguimos abrir a foto agora.';
+    const msg = t().wallpaper;
+    const errText =
+      error instanceof Error ? error.message : msg.errorDefault;
     ctx.container.innerHTML = `
       <div class="empty-state">
         <div class="empty-icon">${icon('frame', 22)}</div>
-        <h2>Um instante</h2>
-        <p>${escapeHtml(msg)}</p>
-        <a class="btn btn-primary" href="#/">Voltar para Hoje</a>
+        <h2>${escapeHtml(msg.errorTitle)}</h2>
+        <p>${escapeHtml(errText)}</p>
+        <a class="btn btn-primary" href="#/">${escapeHtml(msg.backToExplore)}</a>
       </div>
     `;
     return;
   }
 
   let policy: DailyWallpaperPolicy = await ctx.bridge.getPolicy();
-  let lastApplyFeedback: WallpaperApplyResult | null = null;
+  let presetMenuOpen = false;
+  let blurPanelOpen = false;
+  let moreOptionsOpen = false;
+  const fetchedRecentDates = new Set<string>();
 
   const candidateImages = [
     ...ctx.storage.getFavorites().map((f) => f.entry),
@@ -73,11 +89,28 @@ export async function renderWallpaperView(
       arr.findIndex((item) => item.date === entry.date) === idx,
   );
 
+  const resolveEntryForDate = (date: string): ApodEntry | null => {
+    const cached = ctx.storage.getCachedApod(date);
+    if (cached) return cached;
+    const fav = ctx.storage
+      .getFavorites()
+      .find((item) => item.entry.date === date);
+    return fav?.entry ?? null;
+  };
+
   const render = (): void => {
+    const locale = getLocale();
+    const msg = t().wallpaper;
     const isNative = ctx.bridge.supportsNativeWallpaper;
+    const formattedDate = formatDateForLocale(selectedEntry.date, locale);
+    const activeBadgeLabel = isNative
+      ? msg.currentNativeBadge
+      : msg.currentWebBadge;
+    const activeBadgeIcon = isNative ? 'check' : 'download';
+    const isSelectedActive = policy.lastAppliedDate === selectedEntry.date;
+
     const activeFit =
-      FIT_MODE_OPTIONS.find((opt) => opt.value === policy.fitMode) ??
-      FIT_MODE_OPTIONS[0];
+      FIT_MODES.find((opt) => opt.value === policy.fitMode) ?? FIT_MODES[0];
 
     const rawTargetUrl =
       selectedEntry.media_type === 'image'
@@ -91,27 +124,30 @@ export async function renderWallpaperView(
         ? sanitizeHttpUrl(selectedEntry.url) ?? safeTargetUrl
         : sanitizeHttpUrl(selectedEntry.thumbnail_url);
 
-    const canApplyNative =
-      policy.permission === 'granted' && Boolean(safeTargetUrl);
+    const blurOptions: BlurBackdropOptions = {
+      ...DEFAULT_BLUR_BACKDROP_OPTIONS,
+      ...(policy.blurBackdrop ?? {}),
+    };
+    const blurCustomized = isBlurCustomized(blurOptions);
 
     const videoNotice =
       selectedEntry.media_type === 'video'
         ? `
           <div class="notice warning">
             <div>
-              <strong>A publicação de ${escapeHtml(formatDatePtBr(selectedEntry.date))} é um vídeo.</strong>
-              <div>Você pode escolher uma das fotos guardadas para usar na área de trabalho.</div>
+              <strong>${escapeHtml(msg.videoNoticeTitle(formattedDate))}</strong>
+              <div>${escapeHtml(msg.videoNoticeBody)}</div>
             </div>
             ${
               candidateImages.length > 0
                 ? `
-                  <select class="select-subtle" data-action="pick-alt-image" aria-label="Escolher outra foto">
-                    <option value="">Escolher outra foto...</option>
+                  <select class="select-subtle" data-action="pick-alt-image" aria-label="${escapeHtml(msg.pickAltImageAriaLabel)}">
+                    <option value="">${escapeHtml(msg.pickAltImagePlaceholder)}</option>
                     ${candidateImages
                       .slice(0, 20)
                       .map(
                         (item) =>
-                          `<option value="${escapeHtml(item.date)}">${escapeHtml(item.date)} — ${escapeHtml(item.title.slice(0, 40))}</option>`,
+                          `<option value="${escapeHtml(item.date)}">${escapeHtml(item.date)} — ${escapeHtml(item.title.slice(0, 44))}</option>`,
                       )
                       .join('')}
                   </select>
@@ -122,59 +158,104 @@ export async function renderWallpaperView(
         `
         : '';
 
-    const feedbackNotice = lastApplyFeedback
-      ? `
-        <div class="notice ${lastApplyFeedback.ok ? '' : 'warning'}">
-          <span>${escapeHtml(lastApplyFeedback.message)}</span>
-        </div>
-      `
-      : '';
-
-    const currentWallpaperNote = policy.lastAppliedDate
-      ? `
-        <div class="divider" style="margin: 1.15rem 0 0.85rem;"></div>
-        <p class="muted-text" style="font-size: 0.84rem; margin: 0;">
-          ${isNative ? 'No seu computador agora:' : 'Última imagem baixada para sua tela:'}
-          <br />
-          <a
-            href="#/date/${escapeHtml(policy.lastAppliedDate)}"
-            style="color: var(--text-primary); text-decoration: none; border-bottom: 1px solid var(--hairline-strong);"
+    const editBtnHtml =
+      policy.fitMode === 'blur'
+        ? `
+          <button
+            type="button"
+            class="btn wallpaper-toolbar-btn wallpaper-edit-btn ${blurPanelOpen ? 'is-open' : ''} ${blurCustomized ? 'is-customized' : ''}"
+            data-action="toggle-blur-panel"
+            aria-expanded="${blurPanelOpen ? 'true' : 'false'}"
+            aria-controls="wallpaper-blur-panel"
           >
-            <strong>${escapeHtml(policy.lastAppliedTitle ?? formatDatePtBr(policy.lastAppliedDate))}</strong>
-          </a>
-          ·
-          <a
-            href="#/date/${escapeHtml(policy.lastAppliedDate)}"
-            style="color: var(--accent, #d9b97c); text-decoration: none;"
-          >
-            Ver história desta foto
-          </a>
-          ${
-            policy.lastAppliedAt
-              ? `<br /><span style="font-size: 0.78rem;">Atualizado em ${escapeHtml(formatDateTimePtBr(policy.lastAppliedAt))}</span>`
-              : ''
-          }
-        </p>
-      `
-      : '';
+            ${icon('sliders', 14)}
+            <span>${escapeHtml(msg.adjustBackdrop)}</span>
+            ${blurCustomized ? '<span class="wallpaper-action-dot" aria-hidden="true"></span>' : ''}
+            ${icon('chevronDown', 13, 'disclosure-chevron')}
+          </button>
+        `
+        : '';
 
-    const blurOptions: BlurBackdropOptions = {
-      ...DEFAULT_BLUR_BACKDROP_OPTIONS,
-      ...(policy.blurBackdrop ?? {}),
-    };
+    const rightActionsHtml = isNative
+      ? `
+        <button
+          type="button"
+          class="btn btn-primary wallpaper-toolbar-btn"
+          data-action="apply"
+          ${safeTargetUrl && selectedEntry.media_type === 'image' ? '' : 'disabled'}
+        >
+          ${icon('monitor', 14)}
+          <span>${escapeHtml(msg.applyNow)}</span>
+        </button>
+      `
+      : `
+        <button
+          type="button"
+          class="btn btn-accent wallpaper-toolbar-btn wallpaper-win-btn"
+          data-action="open-windows-modal"
+          title="${escapeHtml(msg.windowsAppBtn)} (Windows)"
+        >
+          <span>${escapeHtml(msg.windowsAppBtn)}</span>
+          ${icon('windows', 13)}
+        </button>
+        ${
+          safeTargetUrl
+            ? `
+              <button
+                type="button"
+                class="icon-btn wallpaper-icon-btn wallpaper-download-icon-btn"
+                data-action="download"
+                title="${escapeHtml(msg.downloadImage)}"
+                aria-label="${escapeHtml(msg.downloadImage)}"
+              >
+                ${icon('download', 15)}
+              </button>
+            `
+            : ''
+        }
+        <button
+          type="button"
+          class="icon-btn wallpaper-icon-btn"
+          data-action="copy-url"
+          title="${escapeHtml(msg.copyLink)}"
+          aria-label="${escapeHtml(msg.copyLink)}"
+          ${safeTargetUrl ? '' : 'disabled'}
+        >
+          ${icon('copy', 15)}
+        </button>
+      `;
+
+    const webTipHtml =
+      !isNative && safeTargetUrl
+        ? `
+          <p class="wallpaper-tip">
+            ${escapeHtml(msg.webHowToPrefix)}<strong>${escapeHtml(msg.webHowToBold1)}</strong>${escapeHtml(msg.webHowToMiddle)}<strong>${escapeHtml(msg.webHowToBold2)}</strong>.
+          </p>
+        `
+        : '';
 
     const blurControlsHtml =
       policy.fitMode === 'blur'
         ? `
-          <details class="blur-controls">
-            <summary>
-              <span>Ajustar fundo</span>
-              <span style="font-size: 0.76rem; color: var(--text-muted);">Opcional</span>
-            </summary>
+          <section
+            id="wallpaper-blur-panel"
+            class="wallpaper-panel blur-controls"
+            ${blurPanelOpen ? '' : 'hidden'}
+            aria-label="${escapeHtml(msg.adjustBackdrop)}"
+          >
+            <div class="blur-panel-header">
+              <span class="wallpaper-panel-label">
+                ${icon('sliders', 15)}
+                <span>${escapeHtml(msg.adjustBackdrop)}</span>
+              </span>
+              <span class="wallpaper-panel-status ${blurCustomized ? 'is-accent' : ''}" data-blur-status>
+                ${escapeHtml(blurCustomized ? msg.customizedLabel : msg.optionalLabel)}
+              </span>
+            </div>
             <div class="blur-slider-grid">
               <label class="blur-slider-row">
                 <span class="blur-slider-head">
-                  <span>Suavização da borda</span>
+                  <span>${escapeHtml(msg.featherLabel)}</span>
                   <span data-blur-val="featherPercent">${blurOptions.featherPercent}%</span>
                 </span>
                 <input
@@ -189,7 +270,7 @@ export async function renderWallpaperView(
 
               <label class="blur-slider-row">
                 <span class="blur-slider-head">
-                  <span>Desfoque</span>
+                  <span>${escapeHtml(msg.blurLabel)}</span>
                   <span data-blur-val="blurAmount">${blurOptions.blurAmount}</span>
                 </span>
                 <input
@@ -204,7 +285,7 @@ export async function renderWallpaperView(
 
               <label class="blur-slider-row">
                 <span class="blur-slider-head">
-                  <span>Brilho do fundo</span>
+                  <span>${escapeHtml(msg.brightnessLabel)}</span>
                   <span data-blur-val="backdropBrightness">${blurOptions.backdropBrightness}%</span>
                 </span>
                 <input
@@ -219,7 +300,7 @@ export async function renderWallpaperView(
 
               <label class="blur-slider-row">
                 <span class="blur-slider-head">
-                  <span>Zoom</span>
+                  <span>${escapeHtml(msg.zoomLabel)}</span>
                   <span data-blur-val="zoom">${blurOptions.zoom}%</span>
                 </span>
                 <input
@@ -234,8 +315,8 @@ export async function renderWallpaperView(
 
               <label class="blur-slider-row" data-position-x-row>
                 <span class="blur-slider-head">
-                  <span>Posição horizontal</span>
-                  <span data-blur-val="positionX">${blurOptions.positionX === 0 ? 'Centro' : `${blurOptions.positionX > 0 ? '+' : ''}${blurOptions.positionX}%`}</span>
+                  <span>${escapeHtml(msg.positionXLabel)}</span>
+                  <span data-blur-val="positionX">${blurOptions.positionX === 0 ? escapeHtml(msg.centerValue) : `${blurOptions.positionX > 0 ? '+' : ''}${blurOptions.positionX}%`}</span>
                 </span>
                 <input
                   type="range"
@@ -249,8 +330,8 @@ export async function renderWallpaperView(
 
               <label class="blur-slider-row" data-position-y-row>
                 <span class="blur-slider-head">
-                  <span>Posição vertical</span>
-                  <span data-blur-val="positionY">${blurOptions.positionY === 0 ? 'Centro' : `${blurOptions.positionY > 0 ? '+' : ''}${blurOptions.positionY}%`}</span>
+                  <span>${escapeHtml(msg.positionYLabel)}</span>
+                  <span data-blur-val="positionY">${blurOptions.positionY === 0 ? escapeHtml(msg.centerValue) : `${blurOptions.positionY > 0 ? '+' : ''}${blurOptions.positionY}%`}</span>
                 </span>
                 <input
                   type="range"
@@ -264,177 +345,234 @@ export async function renderWallpaperView(
             </div>
             <div class="blur-controls-footer">
               <button type="button" class="btn btn-ghost btn-sm" data-action="reset-blur">
-                Restaurar padrão
+                ${escapeHtml(msg.resetDefaults)}
               </button>
             </div>
-          </details>
+          </section>
         `
         : '';
 
-    const rightColumnHtml = isNative
+    const automationHtml = isNative
       ? `
-        <section class="card">
-          <h2 class="card-title">Na sua área de trabalho</h2>
-          <p class="muted-text">
-            Aplique esta imagem agora ou deixe o DailyAstra renovar seu fundo todo dia.
-          </p>
-
-          <div class="card-actions">
-            <button type="button" class="btn btn-primary" data-action="apply" ${canApplyNative ? '' : 'disabled'}>
-              ${icon('monitor', 16)}
-              <span>Aplicar agora</span>
-            </button>
+        <section class="wallpaper-panel wallpaper-auto-card">
+          <div class="toggle-row">
+            <label for="opt-auto">
+              <span class="toggle-label">${escapeHtml(msg.autoDailyTitle)}</span>
+              <span class="toggle-hint">${escapeHtml(msg.autoDailyHint)}</span>
+            </label>
+            <input
+              id="opt-auto"
+              type="checkbox"
+              class="switch"
+              ${policy.permission === 'granted' && policy.autoUpdateDaily ? 'checked' : ''}
+              data-action="toggle-auto"
+            />
           </div>
 
-          <hr class="divider" />
+          <details class="wallpaper-subpanel" ${moreOptionsOpen ? 'open' : ''}>
+            <summary>
+              <span>${escapeHtml(msg.moreOptions)}</span>
+              ${icon('chevronDown', 14, 'disclosure-chevron')}
+            </summary>
+            <div class="toggle-list">
+              <div class="toggle-row">
+                <label for="opt-skip-video">
+                  <span class="toggle-label">${escapeHtml(msg.skipVideosLabel)}</span>
+                  <span class="toggle-hint">${escapeHtml(msg.skipVideosHint)}</span>
+                </label>
+                <input
+                  id="opt-skip-video"
+                  type="checkbox"
+                  class="switch"
+                  ${policy.skipVideos ? 'checked' : ''}
+                  data-action="toggle-skip-videos"
+                />
+              </div>
 
-          <div class="toggle-list">
-            <div class="toggle-row">
-              <label for="opt-permission">
-                <span class="toggle-label">Permitir troca de papel de parede</span>
-                <span class="toggle-hint">Autoriza o aplicativo a atualizar o fundo do sistema.</span>
-              </label>
-              <input
-                id="opt-permission"
-                type="checkbox"
-                class="switch"
-                ${policy.permission === 'granted' ? 'checked' : ''}
-                data-action="toggle-permission"
-              />
-            </div>
-
-            <div class="toggle-row">
-              <label for="opt-auto">
-                <span class="toggle-label">Trocar automaticamente todo dia</span>
-                <span class="toggle-hint">Renova o fundo assim que uma nova foto chega.</span>
-              </label>
-              <input
-                id="opt-auto"
-                type="checkbox"
-                class="switch"
-                ${policy.autoUpdateDaily ? 'checked' : ''}
-                ${policy.permission === 'granted' ? '' : 'disabled'}
-                data-action="toggle-auto"
-              />
-            </div>
-
-            <div class="toggle-row">
-              <label for="opt-skip-video">
-                <span class="toggle-label">Pular dias com vídeo</span>
-                <span class="toggle-hint">Mantém a última fotografia quando o dia tiver vídeo.</span>
-              </label>
-              <input
-                id="opt-skip-video"
-                type="checkbox"
-                class="switch"
-                ${policy.skipVideos ? 'checked' : ''}
-                data-action="toggle-skip-videos"
-              />
-            </div>
-          </div>
-
-          ${currentWallpaperNote}
-        </section>
-      `
-      : `
-        <section class="card">
-          <h2 class="card-title">Definir agora</h2>
-          <p class="muted-text">Leva menos de dez segundos no seu computador:</p>
-          <ol class="step-list">
-            <li>
-              <span class="step-num">1</span>
-              <span>Baixe a imagem em alta resolução pelo botão abaixo.</span>
-            </li>
-            <li>
-              <span class="step-num">2</span>
-              <span>Na pasta de downloads, clique com o <strong>botão direito</strong> na imagem e escolha <strong>Definir como tela de fundo da área de trabalho</strong>.</span>
-            </li>
-          </ol>
-          <div class="card-actions">
-            ${
-              safeTargetUrl
-                ? `<button type="button" class="btn btn-primary" data-action="download">${icon('download', 16)}<span>Baixar imagem</span></button>`
-                : ''
-            }
-            <button type="button" class="btn" data-action="copy-url" ${safeTargetUrl ? '' : 'disabled'}>
-              ${icon('copy', 15)}
-              <span>Copiar link</span>
-            </button>
-          </div>
-        </section>
-
-        <section class="card">
-          <h2 class="card-title">Trocar todos os dias</h2>
-          <p class="muted-text">
-            No navegador, a troca é manual. Com o aplicativo para Windows, a imagem do dia se renova sozinha no seu computador.
-          </p>
-          <div class="card-actions">
-            <button type="button" class="btn btn-accent" data-action="open-windows-modal">
-              ${icon('monitor', 16)}
-              <span>Aplicativo para Windows</span>
-            </button>
-          </div>
-          ${currentWallpaperNote}
-        </section>
-      `;
-
-    ctx.container.innerHTML = `
-      <div class="page-header wide">
-        <span class="eyebrow">${escapeHtml(formatDatePtBr(selectedEntry.date))}</span>
-        <h1 class="page-title">Papel de parede</h1>
-        <p class="page-subtitle">Leve a imagem de hoje para a sua área de trabalho.</p>
-      </div>
-
-      ${videoNotice}
-      ${feedbackNotice}
-
-      <div class="wallpaper-layout">
-        <section class="col-7 preview-card">
-          <div class="monitor-frame">
-            <div class="monitor-screen">
-              ${
-                previewUrl
-                  ? policy.fitMode === 'blur'
-                    ? `<img class="monitor-blur-bg" src="${escapeHtml(previewUrl)}" alt="" aria-hidden="true" /><img class="monitor-blur-fg" src="${escapeHtml(previewUrl)}" alt="${escapeHtml(selectedEntry.title)}" />`
-                    : `<img src="${escapeHtml(previewUrl)}" alt="${escapeHtml(selectedEntry.title)}" style="object-fit: ${activeFit.cssObjectFit};" />`
-                  : '<div class="empty-state"><p>Sem imagem para pré-visualizar.</p></div>'
-              }
-              <div class="monitor-taskbar" aria-hidden="true">
-                <span class="taskbar-dot accent"></span>
-                <span class="taskbar-dot"></span>
-                <span class="taskbar-dot"></span>
-                <span class="taskbar-dot"></span>
+              <div class="toggle-row">
+                <label for="opt-permission">
+                  <span class="toggle-label">${escapeHtml(msg.permissionLabel)}</span>
+                  <span class="toggle-hint">${escapeHtml(msg.permissionHint)}</span>
+                </label>
+                <input
+                  id="opt-permission"
+                  type="checkbox"
+                  class="switch"
+                  ${policy.permission === 'granted' ? 'checked' : ''}
+                  data-action="toggle-permission"
+                />
               </div>
             </div>
-          </div>
-          <div class="monitor-stand" aria-hidden="true"></div>
+          </details>
+        </section>
+      `
+      : '';
 
-          <div class="preview-footer">
-            <div class="fit-pills" role="group" aria-label="Enquadramento">
-              ${FIT_MODE_OPTIONS.map(
-                (opt) => `
-                  <button
-                    type="button"
-                    class="fit-pill ${policy.fitMode === opt.value ? 'active' : ''}"
-                    data-action="fit-mode"
-                    data-mode="${opt.value}"
-                  >
-                    ${opt.label}
-                  </button>
-                `,
-              ).join('')}
+    const recentHistory =
+      policy.appliedHistory && policy.appliedHistory.length > 0
+        ? policy.appliedHistory
+        : policy.lastAppliedDate
+          ? [
+              {
+                date: policy.lastAppliedDate,
+                title:
+                  policy.lastAppliedTitle ??
+                  formatDateForLocale(policy.lastAppliedDate, locale),
+                appliedAt: policy.lastAppliedAt ?? '',
+              },
+            ]
+          : [];
+    const recentStripHtml =
+      recentHistory.length > 0
+        ? `
+          <section class="recent-strip" aria-label="${escapeHtml(msg.recentAriaLabel)}">
+            <div class="recent-strip-header">
+              <span class="recent-strip-label">${escapeHtml(isNative ? msg.recentNativeLabel : msg.recentWebLabel)}</span>
+              <a class="recent-strip-link" href="#/favorites?tab=recent">${escapeHtml(msg.viewAllLink)}</a>
             </div>
-            <a class="btn btn-ghost btn-sm" href="#/date/${escapeHtml(selectedEntry.date)}">
-              <span>Voltar à foto</span>
-            </a>
+            <div class="recent-strip-scroll">
+              ${recentHistory
+                .map((item) => {
+                  const entry = resolveEntryForDate(item.date);
+                  const thumb = entry
+                    ? sanitizeHttpUrl(
+                        entry.media_type === 'image'
+                          ? entry.url
+                          : entry.thumbnail_url,
+                      )
+                    : null;
+                  const isActive = policy.lastAppliedDate === item.date;
+                  const isSelected = selectedEntry.date === item.date;
+                  const title = entry?.title ?? item.title;
+                  return `
+                    <article class="recent-thumb-card ${isActive ? 'is-active' : ''} ${isSelected ? 'is-selected' : ''}" data-recent-date="${escapeHtml(item.date)}">
+                      <button
+                        type="button"
+                        class="recent-thumb-btn"
+                        data-action="recent-select"
+                        data-date="${escapeHtml(item.date)}"
+                        title="${escapeHtml(title)}"
+                      >
+                        <div class="recent-thumb-media">
+                          ${
+                            thumb
+                              ? `<img src="${escapeHtml(thumb)}" alt="${escapeHtml(title)}" loading="lazy" />`
+                              : `<div class="recent-thumb-placeholder">${icon('monitor', 16)}</div>`
+                          }
+                          ${isActive ? `<span class="recent-thumb-badge" title="${escapeHtml(activeBadgeLabel)}">${icon(activeBadgeIcon, 11)}<span>${escapeHtml(activeBadgeLabel)}</span></span>` : ''}
+                        </div>
+                        <span class="recent-thumb-title">${escapeHtml(title)}</span>
+                        <span class="recent-thumb-date">${escapeHtml(formatDateForLocale(item.date, locale))}</span>
+                      </button>
+                    </article>
+                  `;
+                })
+                .join('')}
+            </div>
+          </section>
+        `
+        : '';
+
+    ctx.container.innerHTML = `
+      <div class="wallpaper-studio">
+        <div class="wallpaper-topbar">
+          <a class="btn btn-ghost btn-sm wallpaper-back" href="#/date/${escapeHtml(selectedEntry.date)}">
+            ${icon('chevronLeft', 16)}
+            <span>${escapeHtml(msg.backToPhoto)}</span>
+          </a>
+          <div class="wallpaper-context">
+            <span class="wallpaper-context-title">${escapeHtml(selectedEntry.title)}</span>
+            <span class="wallpaper-context-sep" aria-hidden="true">·</span>
+            <span class="wallpaper-context-date">${escapeHtml(formattedDate)}</span>
+            ${
+              isSelectedActive
+                ? `<span class="wallpaper-status-chip" title="${escapeHtml(activeBadgeLabel)}">${icon(activeBadgeIcon, 12)}<span>${escapeHtml(activeBadgeLabel)}</span></span>`
+                : ''
+            }
           </div>
-          <div id="aspect-hint" class="muted-text" style="margin-top: 0.65rem; font-size: 0.82rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem;"></div>
-          ${blurControlsHtml}
+        </div>
+
+        ${videoNotice}
+
+        <section class="wallpaper-stage" aria-label="${escapeHtml(msg.previewAriaLabel)}">
+          <div class="monitor-screen">
+            ${
+              previewUrl
+                ? policy.fitMode === 'blur'
+                  ? `<img class="monitor-blur-bg" src="${escapeHtml(previewUrl)}" alt="" aria-hidden="true" /><img class="monitor-blur-fg" src="${escapeHtml(previewUrl)}" alt="${escapeHtml(selectedEntry.title)}" />`
+                  : `<img src="${escapeHtml(previewUrl)}" alt="${escapeHtml(selectedEntry.title)}" style="object-fit: ${activeFit.cssObjectFit};" />`
+                : `<div class="empty-state"><p>${escapeHtml(msg.noPreviewImage)}</p></div>`
+            }
+            <div class="monitor-taskbar" aria-hidden="true">
+              <span class="taskbar-dot accent"></span>
+              <span class="taskbar-dot"></span>
+              <span class="taskbar-dot"></span>
+              <span class="taskbar-dot"></span>
+            </div>
+          </div>
         </section>
 
-        <div class="col-5 wallpaper-stack">
-          ${rightColumnHtml}
+        <div class="wallpaper-fit-bar">
+          <div class="wallpaper-fit-left">
+            <div class="fit-dropdown">
+              <button
+                type="button"
+                class="btn wallpaper-toolbar-btn fit-trigger ${presetMenuOpen ? 'is-open' : ''}"
+                data-action="toggle-preset-menu"
+                aria-haspopup="menu"
+                aria-expanded="${presetMenuOpen ? 'true' : 'false'}"
+                aria-controls="wallpaper-preset-menu"
+              >
+                <span>${escapeHtml(msg.fitModes.blur)}</span>
+                ${
+                  policy.fitMode !== 'blur'
+                    ? `<span class="fit-trigger-active">${escapeHtml(msg.fitModes[policy.fitMode])}</span>`
+                    : ''
+                }
+                ${icon('chevronDown', 13, 'disclosure-chevron')}
+              </button>
+              <div
+                id="wallpaper-preset-menu"
+                class="fit-preset-menu"
+                role="menu"
+                aria-label="${escapeHtml(msg.fitGroupAriaLabel)}"
+                ${presetMenuOpen ? '' : 'hidden'}
+              >
+                ${FIT_MODES.map(
+                  (opt) => `
+                    <button
+                      type="button"
+                      class="fit-preset-option ${policy.fitMode === opt.value ? 'active' : ''}"
+                      role="menuitemradio"
+                      aria-checked="${policy.fitMode === opt.value ? 'true' : 'false'}"
+                      data-action="fit-mode"
+                      data-mode="${opt.value}"
+                    >
+                      <span>${escapeHtml(msg.fitModes[opt.value])}</span>
+                      ${policy.fitMode === opt.value ? icon('check', 14, 'fit-preset-check') : ''}
+                    </button>
+                  `,
+                ).join('')}
+              </div>
+            </div>
+            ${editBtnHtml}
+          </div>
+
+          <div class="wallpaper-fit-actions">
+            ${rightActionsHtml}
+          </div>
         </div>
+
+        <div id="aspect-hint" class="wallpaper-whisper" hidden></div>
+        ${webTipHtml}
+
+        ${
+          blurControlsHtml || automationHtml
+            ? `<div class="wallpaper-panels">${blurControlsHtml}${automationHtml}</div>`
+            : ''
+        }
+
+        ${recentStripHtml}
       </div>
     `;
 
@@ -445,8 +583,56 @@ export async function renderWallpaperView(
       '.monitor-screen img.monitor-blur-fg, .monitor-screen img:not(.monitor-blur-bg)',
     );
     const aspectHintEl = ctx.container.querySelector<HTMLElement>('#aspect-hint');
-    const positionXRowEl = ctx.container.querySelector<HTMLElement>('[data-position-x-row]');
-    const positionYRowEl = ctx.container.querySelector<HTMLElement>('[data-position-y-row]');
+    const positionXRowEl =
+      ctx.container.querySelector<HTMLElement>('[data-position-x-row]');
+    const positionYRowEl =
+      ctx.container.querySelector<HTMLElement>('[data-position-y-row]');
+    const blurStatusEl =
+      ctx.container.querySelector<HTMLElement>('[data-blur-status]');
+
+    const presetMenuEl = ctx.container.querySelector<HTMLElement>(
+      '#wallpaper-preset-menu',
+    );
+    const togglePresetBtn = ctx.container.querySelector<HTMLButtonElement>(
+      '[data-action="toggle-preset-menu"]',
+    );
+    togglePresetBtn?.addEventListener('click', (event) => {
+      event.stopPropagation();
+      presetMenuOpen = !presetMenuOpen;
+      togglePresetBtn.classList.toggle('is-open', presetMenuOpen);
+      togglePresetBtn.setAttribute(
+        'aria-expanded',
+        presetMenuOpen ? 'true' : 'false',
+      );
+      if (presetMenuEl) {
+        presetMenuEl.hidden = !presetMenuOpen;
+      }
+    });
+
+    const blurPanelEl = ctx.container.querySelector<HTMLElement>(
+      '#wallpaper-blur-panel',
+    );
+    const toggleBlurBtn = ctx.container.querySelector<HTMLButtonElement>(
+      '[data-action="toggle-blur-panel"]',
+    );
+    toggleBlurBtn?.addEventListener('click', () => {
+      blurPanelOpen = !blurPanelOpen;
+      toggleBlurBtn.classList.toggle('is-open', blurPanelOpen);
+      toggleBlurBtn.setAttribute(
+        'aria-expanded',
+        blurPanelOpen ? 'true' : 'false',
+      );
+      if (blurPanelEl) {
+        blurPanelEl.hidden = !blurPanelOpen;
+      }
+    });
+
+    const moreOptionsEl = ctx.container.querySelector<HTMLDetailsElement>(
+      '.wallpaper-subpanel',
+    );
+    moreOptionsEl?.addEventListener('toggle', () => {
+      moreOptionsOpen = moreOptionsEl.open;
+    });
 
     const applyBlurPreviewStyles = (): void => {
       if (policy.fitMode !== 'blur' || !previewImg) return;
@@ -472,7 +658,6 @@ export async function renderWallpaperView(
       const posXRatio = opts.positionX / 100;
       const posYRatio = opts.positionY / 100;
 
-      // Tamanho base (contain) em porcentagem do quadro 16:9
       const baseWPct = ratio < frameRatio ? (ratio / frameRatio) * 100 : 100;
       const baseHPct = ratio > frameRatio ? (frameRatio / ratio) * 100 : 100;
       const fgWPct = baseWPct * zoomScale;
@@ -506,14 +691,12 @@ export async function renderWallpaperView(
       const canMoveY = Math.abs(extraYPct) > 0.5;
 
       if (positionXRowEl) {
-        positionXRowEl.style.display = '';
-        positionXRowEl.style.opacity = canMoveX ? '1' : '0.45';
+        positionXRowEl.style.opacity = canMoveX ? '1' : '0.42';
       }
       if (posXInput) posXInput.disabled = !canMoveX;
 
       if (positionYRowEl) {
-        positionYRowEl.style.display = '';
-        positionYRowEl.style.opacity = canMoveY ? '1' : '0.45';
+        positionYRowEl.style.opacity = canMoveY ? '1' : '0.42';
       }
       if (posYInput) posYInput.disabled = !canMoveY;
     };
@@ -524,17 +707,16 @@ export async function renderWallpaperView(
       const h = previewImg.naturalHeight;
       if (!w || !h) return;
 
-      const ratio = w / h;
-      const dimsLabel = `${w} × ${h} px`;
-
       if (policy.fitMode === 'blur') {
         applyBlurPreviewStyles();
       }
 
+      const ratio = w / h;
       if (ratio < 1.25 && policy.fitMode === 'fill') {
+        aspectHintEl.hidden = false;
         aspectHintEl.innerHTML = `
-          <span>Imagem mais alta ou quadrada (${dimsLabel}). No modo <strong>Preencher</strong> ela pode cortar bastante.</span>
-          <button type="button" class="btn btn-ghost btn-sm" data-action="quick-blur">Usar Fundo desfocado</button>
+          <span>${escapeHtml(msg.cropWarning)}</span>
+          <button type="button" class="btn btn-ghost btn-sm" data-action="quick-blur">${escapeHtml(msg.useBlurMode)}</button>
         `;
         aspectHintEl
           .querySelector<HTMLButtonElement>('[data-action="quick-blur"]')
@@ -543,10 +725,8 @@ export async function renderWallpaperView(
             render();
           });
       } else {
-        aspectHintEl.textContent =
-          policy.fitMode === 'blur'
-            ? `Resolução da prévia: ${dimsLabel} · Ao baixar, geramos uma versão 16:9 pronta com os seus ajustes.`
-            : `Resolução da prévia: ${dimsLabel}`;
+        aspectHintEl.hidden = true;
+        aspectHintEl.innerHTML = '';
       }
     };
 
@@ -569,7 +749,7 @@ export async function renderWallpaperView(
 
         const formatVal = (val: number): string => {
           if (key === 'positionX' || key === 'positionY') {
-            return val === 0 ? 'Centro' : `${val > 0 ? '+' : ''}${val}%`;
+            return val === 0 ? msg.centerValue : `${val > 0 ? '+' : ''}${val}%`;
           }
           if (key === 'blurAmount') return `${val}`;
           return `${val}%`;
@@ -577,15 +757,36 @@ export async function renderWallpaperView(
 
         slider.addEventListener('input', () => {
           const val = Number(slider.value);
+          const nextBlur: BlurBackdropOptions = {
+            ...DEFAULT_BLUR_BACKDROP_OPTIONS,
+            ...(policy.blurBackdrop ?? {}),
+            [key]: val,
+          };
           policy = {
             ...policy,
-            blurBackdrop: {
-              ...DEFAULT_BLUR_BACKDROP_OPTIONS,
-              ...(policy.blurBackdrop ?? {}),
-              [key]: val,
-            },
+            blurBackdrop: nextBlur,
           };
           if (valEl) valEl.textContent = formatVal(val);
+          if (blurStatusEl) {
+            const customized = isBlurCustomized(nextBlur);
+            blurStatusEl.textContent = customized
+              ? msg.customizedLabel
+              : msg.optionalLabel;
+            blurStatusEl.classList.toggle('is-accent', customized);
+            toggleBlurBtn?.classList.toggle('is-customized', customized);
+            const existingDot = toggleBlurBtn?.querySelector(
+              '.wallpaper-action-dot',
+            );
+            if (customized && !existingDot && toggleBlurBtn) {
+              const dot = document.createElement('span');
+              dot.className = 'wallpaper-action-dot';
+              dot.setAttribute('aria-hidden', 'true');
+              const chevron = toggleBlurBtn.querySelector('.disclosure-chevron');
+              toggleBlurBtn.insertBefore(dot, chevron ?? null);
+            } else if (!customized && existingDot) {
+              existingDot.remove();
+            }
+          }
           applyBlurPreviewStyles();
         });
 
@@ -604,12 +805,11 @@ export async function renderWallpaperView(
     ctx.container
       .querySelector<HTMLButtonElement>('[data-action="reset-blur"]')
       ?.addEventListener('click', async () => {
+        blurPanelOpen = true;
         policy = await ctx.bridge.updatePolicy({
           blurBackdrop: { ...DEFAULT_BLUR_BACKDROP_OPTIONS },
         });
         render();
-        const detailsEl = ctx.container.querySelector<HTMLDetailsElement>('.blur-controls');
-        if (detailsEl) detailsEl.open = true;
       });
 
     ctx.container
@@ -619,7 +819,6 @@ export async function renderWallpaperView(
         const found = candidateImages.find((item) => item.date === pickedDate);
         if (found) {
           selectedEntry = found;
-          lastApplyFeedback = null;
           render();
         }
       });
@@ -629,6 +828,10 @@ export async function renderWallpaperView(
       .forEach((btn) => {
         btn.addEventListener('click', async () => {
           const mode = btn.dataset.mode as WallpaperFitMode;
+          presetMenuOpen = false;
+          if (mode !== 'blur') {
+            blurPanelOpen = false;
+          }
           policy = await ctx.bridge.updatePolicy({ fitMode: mode });
           render();
         });
@@ -643,9 +846,7 @@ export async function renderWallpaperView(
           : await ctx.bridge.revokePermission();
         ctx.onStateChange();
         showToast(
-          checked
-            ? 'Troca de papel de parede autorizada.'
-            : 'Autorização desativada.',
+          checked ? msg.permissionGrantedToast : msg.permissionRevokedToast,
           checked ? 'success' : 'info',
         );
         render();
@@ -655,11 +856,13 @@ export async function renderWallpaperView(
       .querySelector<HTMLInputElement>('[data-action="toggle-auto"]')
       ?.addEventListener('change', async (event) => {
         const checked = (event.currentTarget as HTMLInputElement).checked;
+        if (checked && policy.permission !== 'granted') {
+          policy = await ctx.bridge.requestPermission();
+          ctx.onStateChange();
+        }
         policy = await ctx.bridge.updatePolicy({ autoUpdateDaily: checked });
         showToast(
-          checked
-            ? 'Renovação diária ativada.'
-            : 'Renovação diária pausada.',
+          checked ? msg.autoEnabledToast : msg.autoPausedToast,
           'info',
         );
         render();
@@ -675,26 +878,31 @@ export async function renderWallpaperView(
 
     ctx.container
       .querySelector<HTMLButtonElement>('[data-action="apply"]')
-      ?.addEventListener('click', async () => {
-        if (!safeTargetUrl) return;
-        const result = await ctx.bridge.applyWallpaper({
-          date: selectedEntry.date,
-          title: selectedEntry.title,
-          imageUrl:
-            selectedEntry.media_type === 'image'
-              ? selectedEntry.url
-              : safeTargetUrl,
-          hdUrl:
-            selectedEntry.media_type === 'image'
-              ? selectedEntry.hdurl
-              : undefined,
-          fitMode: policy.fitMode,
-          mediaType: selectedEntry.media_type,
-        });
-        lastApplyFeedback = result;
-        policy = await ctx.bridge.getPolicy();
-        showToast(result.message, result.ok ? 'success' : 'warning');
-        render();
+      ?.addEventListener('click', async (event) => {
+        if (!safeTargetUrl || selectedEntry.media_type !== 'image') return;
+        const btn = event.currentTarget as HTMLButtonElement;
+        const labelEl = btn.querySelector('span');
+        btn.disabled = true;
+        if (labelEl) labelEl.textContent = msg.applying;
+        try {
+          if (policy.permission !== 'granted') {
+            policy = await ctx.bridge.requestPermission();
+            ctx.onStateChange();
+          }
+          const result = await ctx.bridge.applyWallpaper({
+            date: selectedEntry.date,
+            title: selectedEntry.title,
+            imageUrl: selectedEntry.url,
+            hdUrl: selectedEntry.hdurl,
+            fitMode: policy.fitMode,
+            mediaType: selectedEntry.media_type,
+          });
+          policy = await ctx.bridge.getPolicy();
+          showToast(result.message, result.ok ? 'success' : 'warning');
+          render();
+        } finally {
+          btn.disabled = false;
+        }
       });
 
     ctx.container
@@ -720,10 +928,16 @@ export async function renderWallpaperView(
               : await downloadApodImage(safeTargetUrl, selectedEntry.date);
 
           if (downloaded && !isNative) {
+            const appliedAt = new Date().toISOString();
             policy = await ctx.bridge.updatePolicy({
               lastAppliedDate: selectedEntry.date,
               lastAppliedTitle: selectedEntry.title,
-              lastAppliedAt: new Date().toISOString(),
+              lastAppliedAt: appliedAt,
+              appliedHistory: appendAppliedHistory(policy.appliedHistory ?? [], {
+                date: selectedEntry.date,
+                title: selectedEntry.title,
+                appliedAt,
+              }),
             });
             render();
           }
@@ -733,17 +947,112 @@ export async function renderWallpaperView(
       });
 
     ctx.container
+      .querySelectorAll<HTMLButtonElement>('[data-action="recent-select"]')
+      .forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const date = btn.dataset.date;
+          if (!date) return;
+          if (date === selectedEntry.date) {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            return;
+          }
+          navigateTo({ name: 'wallpaper', date });
+        });
+      });
+
+    recentHistory.forEach((item) => {
+      if (resolveEntryForDate(item.date) || fetchedRecentDates.has(item.date)) {
+        return;
+      }
+      fetchedRecentDates.add(item.date);
+      void ctx.apodService
+        .loadApod({ date: item.date })
+        .then(({ entry }) => {
+          if (!ctx.container.isConnected) return;
+          const thumb = sanitizeHttpUrl(
+            entry.media_type === 'image' ? entry.url : entry.thumbnail_url,
+          );
+          if (!thumb) return;
+          const card = ctx.container.querySelector<HTMLElement>(
+            `.recent-thumb-card[data-recent-date="${item.date}"]`,
+          );
+          if (!card) return;
+          const placeholder = card.querySelector('.recent-thumb-placeholder');
+          if (placeholder) {
+            const img = document.createElement('img');
+            img.src = thumb;
+            img.alt = entry.title;
+            img.loading = 'lazy';
+            placeholder.replaceWith(img);
+          }
+          const titleEl = card.querySelector('.recent-thumb-title');
+          if (titleEl && entry.title) {
+            titleEl.textContent = entry.title;
+          }
+          const btnEl = card.querySelector('.recent-thumb-btn');
+          if (btnEl && entry.title) {
+            btnEl.setAttribute('title', entry.title);
+          }
+        })
+        .catch(() => {
+          // Mantém o placeholder discreto se não for possível carregar a miniatura
+        });
+    });
+
+    ctx.container
       .querySelector<HTMLButtonElement>('[data-action="copy-url"]')
       ?.addEventListener('click', async () => {
         if (!safeTargetUrl) return;
         try {
           await navigator.clipboard.writeText(safeTargetUrl);
-          showToast('Link da foto copiado.', 'success');
+          showToast(msg.linkCopied, 'success');
         } catch {
-          showToast('Não conseguimos copiar o link agora.', 'warning');
+          showToast(msg.linkCopyFailed, 'warning');
         }
       });
   };
+
+  const closePresetMenu = (): void => {
+    if (!presetMenuOpen) return;
+    presetMenuOpen = false;
+    const menu = ctx.container.querySelector<HTMLElement>(
+      '#wallpaper-preset-menu',
+    );
+    const trigger = ctx.container.querySelector<HTMLButtonElement>(
+      '[data-action="toggle-preset-menu"]',
+    );
+    if (menu) menu.hidden = true;
+    if (trigger) {
+      trigger.classList.remove('is-open');
+      trigger.setAttribute('aria-expanded', 'false');
+    }
+  };
+
+  const handleDocumentClick = (event: MouseEvent): void => {
+    if (!ctx.container.isConnected) {
+      document.removeEventListener('click', handleDocumentClick);
+      document.removeEventListener('keydown', handleDocumentKeydown);
+      return;
+    }
+    const dropdown = ctx.container.querySelector('.fit-dropdown');
+    if (dropdown && !dropdown.contains(event.target as Node)) {
+      closePresetMenu();
+    }
+  };
+
+  const handleDocumentKeydown = (event: KeyboardEvent): void => {
+    if (!ctx.container.isConnected) {
+      document.removeEventListener('click', handleDocumentClick);
+      document.removeEventListener('keydown', handleDocumentKeydown);
+      return;
+    }
+    if (event.key === 'Escape') {
+      closePresetMenu();
+    }
+  };
+
+  document.addEventListener('click', handleDocumentClick);
+  document.addEventListener('keydown', handleDocumentKeydown);
 
   render();
 }

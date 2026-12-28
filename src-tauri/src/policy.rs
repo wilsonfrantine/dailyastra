@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::paths::{original_wallpaper_path, policy_path};
 
+pub const MAX_APPLIED_HISTORY: usize = 10;
+
 fn default_permission() -> String {
     "prompt".to_string()
 }
@@ -100,6 +102,14 @@ impl BlurBackdropOptions {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AppliedWallpaperRecord {
+    pub date: String,
+    pub title: String,
+    pub applied_at: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct DailyWallpaperPolicy {
@@ -114,11 +124,15 @@ pub struct DailyWallpaperPolicy {
     #[serde(default = "default_true")]
     pub skip_videos: bool,
     #[serde(default)]
+    pub last_synced_date: Option<String>,
+    #[serde(default)]
     pub last_applied_date: Option<String>,
     #[serde(default)]
     pub last_applied_title: Option<String>,
     #[serde(default)]
     pub last_applied_at: Option<String>,
+    #[serde(default)]
+    pub applied_history: Vec<AppliedWallpaperRecord>,
     #[serde(default)]
     pub favorite_dates: Vec<String>,
     #[serde(default)]
@@ -133,9 +147,11 @@ impl Default for DailyWallpaperPolicy {
             prefer_hd: true,
             fit_mode: default_fit_mode(),
             skip_videos: true,
+            last_synced_date: None,
             last_applied_date: None,
             last_applied_title: None,
             last_applied_at: None,
+            applied_history: Vec::new(),
             favorite_dates: Vec::new(),
             blur_backdrop: BlurBackdropOptions::default(),
         }
@@ -143,6 +159,25 @@ impl Default for DailyWallpaperPolicy {
 }
 
 impl DailyWallpaperPolicy {
+    pub fn record_applied_wallpaper(&mut self, date: &str, title: &str, applied_at: &str) {
+        self.last_applied_date = Some(date.to_string());
+        self.last_applied_title = Some(title.to_string());
+        self.last_applied_at = Some(applied_at.to_string());
+
+        let mut next = Vec::with_capacity(MAX_APPLIED_HISTORY);
+        next.push(AppliedWallpaperRecord {
+            date: date.to_string(),
+            title: title.to_string(),
+            applied_at: applied_at.to_string(),
+        });
+        for item in self.applied_history.drain(..) {
+            if item.date != date {
+                next.push(item);
+            }
+        }
+        self.applied_history = normalize_applied_history(&next);
+    }
+
     pub fn normalize(&mut self) {
         self.permission = match self.permission.as_str() {
             "granted" => "granted".to_string(),
@@ -162,6 +197,14 @@ impl DailyWallpaperPolicy {
             _ => "fill".to_string(),
         };
 
+        self.last_synced_date = self
+            .last_synced_date
+            .as_deref()
+            .map(str::trim)
+            .filter(|d| crate::wallpaper::validate_date(d).is_ok())
+            .map(str::to_string);
+
+        self.applied_history = normalize_applied_history(&self.applied_history);
         self.favorite_dates = normalize_favorite_dates(&self.favorite_dates);
         self.blur_backdrop.normalize();
     }
@@ -175,6 +218,34 @@ pub struct OriginalWallpaperSnapshot {
     pub tile_wallpaper: String,
     #[serde(default)]
     pub backup_path: Option<String>,
+}
+
+pub fn normalize_applied_history(items: &[AppliedWallpaperRecord]) -> Vec<AppliedWallpaperRecord> {
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    for item in items {
+        let date = item.date.trim();
+        if crate::wallpaper::validate_date(date).is_err() {
+            continue;
+        }
+        if !seen.insert(date.to_string()) {
+            continue;
+        }
+        let title = item.title.trim();
+        out.push(AppliedWallpaperRecord {
+            date: date.to_string(),
+            title: if title.is_empty() {
+                date.to_string()
+            } else {
+                title.to_string()
+            },
+            applied_at: item.applied_at.trim().to_string(),
+        });
+        if out.len() >= MAX_APPLIED_HISTORY {
+            break;
+        }
+    }
+    out
 }
 
 pub fn normalize_favorite_dates(dates: &[String]) -> Vec<String> {
@@ -319,5 +390,41 @@ mod tests {
         let parsed: DailyWallpaperPolicy = serde_json::from_str(raw).unwrap();
         assert_eq!(parsed.permission, "granted");
         assert!(parsed.favorite_dates.is_empty());
+        assert!(parsed.applied_history.is_empty());
+        assert!(parsed.last_synced_date.is_none());
+    }
+
+    #[test]
+    fn applied_history_deduplicates_and_caps_at_ten() {
+        let mut p = DailyWallpaperPolicy::default();
+        for day in 1..=12 {
+            let date = format!("2026-12-{day:02}");
+            let title = format!("Photo {day}");
+            let at = format!("2026-12-{day:02}T10:00:00Z");
+            p.record_applied_wallpaper(&date, &title, &at);
+        }
+        assert_eq!(p.applied_history.len(), MAX_APPLIED_HISTORY);
+        assert_eq!(p.applied_history[0].date, "2026-12-12");
+        assert_eq!(p.applied_history[9].date, "2026-12-03");
+
+        // Reaplicar uma data já presente move para o topo sem duplicar
+        p.record_applied_wallpaper("2026-12-05", "Photo 5 updated", "2026-12-28T12:00:00Z");
+        assert_eq!(p.applied_history.len(), MAX_APPLIED_HISTORY);
+        assert_eq!(p.applied_history[0].date, "2026-12-05");
+        assert_eq!(p.applied_history[0].title, "Photo 5 updated");
+        assert_eq!(
+            p.applied_history.iter().filter(|r| r.date == "2026-12-05").count(),
+            1
+        );
+    }
+
+    #[test]
+    fn normalizes_invalid_last_synced_date_to_none() {
+        let mut p = DailyWallpaperPolicy {
+            last_synced_date: Some("../evil".to_string()),
+            ..Default::default()
+        };
+        p.normalize();
+        assert!(p.last_synced_date.is_none());
     }
 }

@@ -150,6 +150,242 @@ function renderIconRgba(size) {
   return pixels;
 }
 
+function blendRgbaOver(dst, dstIdx, r, g, b, a) {
+  if (a <= 0) return;
+  const srcA = Math.min(1, a);
+  const dstA = dst[dstIdx + 3] / 255;
+  const outA = srcA + dstA * (1 - srcA);
+  if (outA <= 0) {
+    dst[dstIdx] = 0;
+    dst[dstIdx + 1] = 0;
+    dst[dstIdx + 2] = 0;
+    dst[dstIdx + 3] = 0;
+    return;
+  }
+  const srcR = r / 255;
+  const srcG = g / 255;
+  const srcB = b / 255;
+  const dstR = dst[dstIdx] / 255;
+  const dstG = dst[dstIdx + 1] / 255;
+  const dstB = dst[dstIdx + 2] / 255;
+  dst[dstIdx] = clampByte(((srcR * srcA + dstR * dstA * (1 - srcA)) / outA) * 255);
+  dst[dstIdx + 1] = clampByte(((srcG * srcA + dstG * dstA * (1 - srcA)) / outA) * 255);
+  dst[dstIdx + 2] = clampByte(((srcB * srcA + dstB * dstA * (1 - srcA)) / outA) * 255);
+  dst[dstIdx + 3] = clampByte(outA * 255);
+}
+
+function pointInPolygon(px, py, vertices) {
+  let inside = false;
+  for (let i = 0, j = vertices.length - 1; i < vertices.length; j = i, i += 1) {
+    const [xi, yi] = vertices[i];
+    const [xj, yj] = vertices[j];
+    const intersects =
+      yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi;
+    if (intersects) inside = !inside;
+  }
+  return inside;
+}
+
+function distanceToSegment(px, py, ax, ay, bx, by) {
+  const abx = bx - ax;
+  const aby = by - ay;
+  const apx = px - ax;
+  const apy = py - ay;
+  const abLenSq = abx * abx + aby * aby;
+  const t = abLenSq > 0 ? Math.max(0, Math.min(1, (apx * abx + apy * aby) / abLenSq)) : 0;
+  return Math.hypot(px - (ax + t * abx), py - (ay + t * aby));
+}
+
+function signedDistanceToPolygon(px, py, vertices) {
+  let minDist = Infinity;
+  for (let i = 0, j = vertices.length - 1; i < vertices.length; j = i, i += 1) {
+    const [ax, ay] = vertices[j];
+    const [bx, by] = vertices[i];
+    const d = distanceToSegment(px, py, ax, ay, bx, by);
+    if (d < minDist) minDist = d;
+  }
+  return pointInPolygon(px, py, vertices) ? -minDist : minDist;
+}
+
+// Accurate distance from point (px, py) to axis-aligned ellipse with radii (a, b)
+function distanceToEllipse(px, py, a, b) {
+  const ax = Math.abs(px);
+  const ay = Math.abs(py);
+  // First-order gradient approximation refined with a few Newton steps on closest point
+  let t = Math.atan2(a * ay, b * ax);
+  for (let i = 0; i < 4; i += 1) {
+    const ct = Math.cos(t);
+    const st = Math.sin(t);
+    const ex = a * ct;
+    const ey = b * st;
+    const rx = ex - ax;
+    const ry = ey - ay;
+    const fx = -a * st;
+    const fy = b * ct;
+    const f = rx * fx + ry * fy;
+    const df = fx * fx + fy * fy + rx * (-a * ct) + ry * (-b * st);
+    if (Math.abs(df) < 1e-9) break;
+    t -= f / df;
+    t = Math.max(0, Math.min(Math.PI / 2, t));
+  }
+  const cx = a * Math.cos(t);
+  const cy = b * Math.sin(t);
+  return Math.hypot(ax - cx, ay - cy);
+}
+
+// Circular, splash-aligned Windows/Tauri icon with transparent corners
+function renderWindowsIconRgba(size) {
+  const pixels = Buffer.alloc(size * size * 4);
+  const center = size / 2;
+
+  // Map the splash SVG's 120x120 viewBox inside a circular badge
+  const badgeRadius = size * 0.465;
+  const scale = (size * 0.90) / 120;
+  const aaWidth = Math.max(1.0, size * 0.004);
+  const isSmall = size <= 48;
+
+  // Exact -28 deg rotation (counter-clockwise in screen space, matching index.html)
+  const angle = (28 * Math.PI) / 180;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+
+  // Splash geometry in 120x120 units relative to (60, 60)
+  const outerCircleR = 38 * scale;
+  const outerCircleHalfStroke = Math.max(size <= 24 ? 0.5 : 0.65, 0.85 * scale);
+
+  const ringRx = 46 * scale;
+  const ringRy = 17 * scale;
+  const ringHalfStroke = Math.max(isSmall ? 0.8 : 1.0, 1.45 * scale);
+
+  const waist = isSmall ? 7.2 : 5.8;
+  const starVertices = [
+    [0, -32],
+    [waist, -waist],
+    [32, 0],
+    [waist, waist],
+    [0, 32],
+    [-waist, waist],
+    [-32, 0],
+    [-waist, -waist],
+  ].map(([vx, vy]) => [vx * scale, vy * scale]);
+
+  const moonX = 35 * scale;
+  const moonY = -20 * scale;
+  const moonR = Math.max(isSmall ? 1.5 : 2.0, 4.2 * scale);
+
+  const rimHalfStroke = Math.max(0.55, 0.75 * scale);
+
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const dx = x + 0.5 - center;
+      const dy = y + 0.5 - center;
+      const dist = Math.hypot(dx, dy);
+
+      // Circular badge alpha mask (anti-aliased)
+      const badgeCoverage = Math.max(
+        0,
+        Math.min(1, (badgeRadius + aaWidth * 0.5 - dist) / aaWidth),
+      );
+      if (badgeCoverage <= 0) continue;
+
+      const idx = (y * size + x) * 4;
+
+      // Obsidian background with subtle warm champagne glow centered slightly high (matches .app-splash)
+      const auraDist = Math.hypot(dx, dy + size * 0.04);
+      const normDist = Math.min(1, auraDist / (badgeRadius * 1.1));
+      const warmMix = Math.pow(1 - normDist, 2.2);
+
+      // #09090b base tinted toward rgba(217, 185, 124, 0.16) at center
+      const bgR = 9 + warmMix * 33;
+      const bgG = 9 + warmMix * 28;
+      const bgB = 11 + warmMix * 16;
+
+      blendRgbaOver(pixels, idx, bgR, bgG, bgB, badgeCoverage);
+
+      // Inner soft radial aura behind the star (matches .splash-aura)
+      const starAura = Math.max(0, 1 - dist / (badgeRadius * 0.72));
+      if (starAura > 0) {
+        blendRgbaOver(
+          pixels,
+          idx,
+          217,
+          185,
+          124,
+          starAura * starAura * 0.22 * badgeCoverage,
+        );
+      }
+
+      // Outer faint champagne orbital circle
+      const outerDelta = Math.abs(dist - outerCircleR);
+      const outerAlpha = Math.max(
+        0,
+        Math.min(1, (outerCircleHalfStroke + aaWidth * 0.5 - outerDelta) / aaWidth),
+      );
+      if (outerAlpha > 0) {
+        blendRgbaOver(pixels, idx, 217, 185, 124, outerAlpha * 0.36 * badgeCoverage);
+      }
+
+      // Tilted elliptical orbit (-28°): #d9b97c -> #f4f1ea gradient
+      const lx = dx * cos - dy * sin;
+      const ly = dx * sin + dy * cos;
+      const ellDist = distanceToEllipse(lx, ly, ringRx, ringRy);
+      const ringAlpha = Math.max(
+        0,
+        Math.min(1, (ringHalfStroke + aaWidth * 0.5 - ellDist) / aaWidth),
+      );
+      if (ringAlpha > 0) {
+        // Gradient along bottom-left to top-right
+        const t = Math.max(0, Math.min(1, (dx / (ringRx * 1.6) - dy / (ringRx * 2.2) + 1) * 0.5));
+        const r = 217 * (1 - t) + 244 * t;
+        const g = 185 * (1 - t) + 241 * t;
+        const b = 124 * (1 - t) + 234 * t;
+        const gradOpacity = 0.58 + 0.40 * t;
+        blendRgbaOver(pixels, idx, r, g, b, ringAlpha * gradOpacity * badgeCoverage);
+      }
+
+      // Four-point star (exact splash polygon in warm ivory #f4f1ea)
+      const starSd = signedDistanceToPolygon(dx, dy, starVertices);
+      const starAlpha = Math.max(0, Math.min(1, (aaWidth * 0.5 - starSd) / aaWidth));
+      if (starAlpha > 0) {
+        blendRgbaOver(pixels, idx, 244, 241, 234, starAlpha * badgeCoverage);
+      }
+
+      // Moon dot (#d9b97c) with subtle soft halo
+      const moonDist = Math.hypot(dx - moonX, dy - moonY);
+      const moonGlow = Math.max(0, 1 - moonDist / (moonR * 2.4));
+      if (moonGlow > 0) {
+        blendRgbaOver(
+          pixels,
+          idx,
+          217,
+          185,
+          124,
+          moonGlow * moonGlow * 0.35 * badgeCoverage,
+        );
+      }
+      const moonAlpha = Math.max(
+        0,
+        Math.min(1, (moonR + aaWidth * 0.5 - moonDist) / aaWidth),
+      );
+      if (moonAlpha > 0) {
+        blendRgbaOver(pixels, idx, 217, 185, 124, moonAlpha * badgeCoverage);
+      }
+
+      // Delicate warm-gold hairline rim around the circular badge
+      const rimDist = Math.abs(dist - (badgeRadius - rimHalfStroke));
+      const rimAlpha = Math.max(
+        0,
+        Math.min(1, (rimHalfStroke + aaWidth * 0.5 - rimDist) / aaWidth),
+      );
+      if (rimAlpha > 0) {
+        blendRgbaOver(pixels, idx, 217, 185, 124, rimAlpha * 0.34 * badgeCoverage);
+      }
+    }
+  }
+
+  return pixels;
+}
+
 function encodePng(width, height, rgbaPixels) {
   const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
@@ -216,7 +452,7 @@ function generateIcons() {
   const cache = new Map();
   const getPng = (size) => {
     if (!cache.has(size)) {
-      const rgba = renderIconRgba(size);
+      const rgba = renderWindowsIconRgba(size);
       cache.set(size, encodePng(size, size, rgba));
     }
     return cache.get(size);

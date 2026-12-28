@@ -25,6 +25,13 @@ describe('router', () => {
 
   it('parses favorites, settings, and unknown routes', () => {
     expect(parseHashRoute('#/favorites')).toEqual({ name: 'favorites' });
+    expect(parseHashRoute('#/favorites?tab=recent')).toEqual({
+      name: 'favorites',
+      tab: 'recent',
+    });
+    expect(parseHashRoute('#/favorites?tab=other')).toEqual({
+      name: 'favorites',
+    });
     expect(parseHashRoute('#/settings')).toEqual({ name: 'settings' });
     expect(parseHashRoute('#/unknown/path')).toEqual({ name: 'home' });
   });
@@ -39,6 +46,9 @@ describe('router', () => {
       '#/wallpaper?date=2026-12-26',
     );
     expect(formatRouteHash({ name: 'favorites' })).toBe('#/favorites');
+    expect(formatRouteHash({ name: 'favorites', tab: 'recent' })).toBe(
+      '#/favorites?tab=recent',
+    );
     expect(formatRouteHash({ name: 'settings' })).toBe('#/settings');
   });
 });

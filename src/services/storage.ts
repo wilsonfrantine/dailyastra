@@ -1,6 +1,7 @@
 import {
   DEFAULT_BLUR_BACKDROP_OPTIONS,
   DEFAULT_WALLPAPER_POLICY,
+  type AppliedWallpaperRecord,
   type BlurBackdropOptions,
   type DailyWallpaperPolicy,
   type WallpaperFitMode,
@@ -17,6 +18,43 @@ const KEYS = {
 } as const;
 
 const MAX_CACHE_ENTRIES = 90;
+export const MAX_APPLIED_HISTORY = 10;
+
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+function isValidDateString(value: unknown): value is string {
+  return typeof value === 'string' && DATE_PATTERN.test(value.trim());
+}
+
+export function normalizeAppliedHistory(raw: unknown): AppliedWallpaperRecord[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: AppliedWallpaperRecord[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const candidate = item as Partial<AppliedWallpaperRecord>;
+    if (!isValidDateString(candidate.date)) continue;
+    const date = candidate.date.trim();
+    if (seen.has(date)) continue;
+    seen.add(date);
+    const title =
+      typeof candidate.title === 'string' && candidate.title.trim().length > 0
+        ? candidate.title.trim()
+        : date;
+    const appliedAt =
+      typeof candidate.appliedAt === 'string' ? candidate.appliedAt.trim() : '';
+    out.push({ date, title, appliedAt });
+    if (out.length >= MAX_APPLIED_HISTORY) break;
+  }
+  return out;
+}
+
+export function appendAppliedHistory(
+  history: AppliedWallpaperRecord[],
+  record: AppliedWallpaperRecord,
+): AppliedWallpaperRecord[] {
+  return normalizeAppliedHistory([record, ...history]);
+}
 
 interface CachedApodRecord {
   entry: ApodEntry;
@@ -302,12 +340,16 @@ export class DailyAstraStorage {
         typeof raw.skipVideos === 'boolean'
           ? raw.skipVideos
           : DEFAULT_WALLPAPER_POLICY.skipVideos,
+      lastSyncedDate: isValidDateString(raw.lastSyncedDate)
+        ? raw.lastSyncedDate.trim()
+        : null,
       lastAppliedDate:
         typeof raw.lastAppliedDate === 'string' ? raw.lastAppliedDate : null,
       lastAppliedTitle:
         typeof raw.lastAppliedTitle === 'string' ? raw.lastAppliedTitle : null,
       lastAppliedAt:
         typeof raw.lastAppliedAt === 'string' ? raw.lastAppliedAt : null,
+      appliedHistory: normalizeAppliedHistory(raw.appliedHistory),
       blurBackdrop: normalizeBlurBackdrop(raw.blurBackdrop),
     };
   }
@@ -335,6 +377,10 @@ export class DailyAstraStorage {
       ...policy,
       autoUpdateDaily:
         policy.permission === 'granted' ? policy.autoUpdateDaily : false,
+      lastSyncedDate: isValidDateString(policy.lastSyncedDate)
+        ? policy.lastSyncedDate.trim()
+        : null,
+      appliedHistory: normalizeAppliedHistory(policy.appliedHistory),
       blurBackdrop: normalizeBlurBackdrop(policy.blurBackdrop),
     };
     safeWriteJson(this.storage, KEYS.wallpaperPolicy, normalized);

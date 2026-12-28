@@ -3,7 +3,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::paths::data_dir;
-use crate::policy::load_policy;
+use crate::policy::{load_policy, save_policy};
 use crate::wallpaper::{apply_wallpaper_entry, WallpaperApplyRequest};
 
 const SNAPSHOT_URL: &str = "https://wilsonfrantine.github.io/dailyastra/data/latest.json";
@@ -135,15 +135,39 @@ fn parse_apod_basic_value(value: &Value) -> Option<ApodMetadata> {
     })
 }
 
+fn should_skip_entry(
+    last_synced_date: Option<&str>,
+    entry: &ApodMetadata,
+    skip_videos: bool,
+) -> bool {
+    if let Some(last_date) = last_synced_date.map(str::trim).filter(|d| !d.is_empty()) {
+        if entry.date.as_str() <= last_date {
+            return true;
+        }
+    }
+    entry.media_type == "video" && skip_videos
+}
+
 fn fetch_latest_apod() -> Result<ApodMetadata, String> {
+    // Prioriza o endpoint oficial em tempo real (evita aplicar snapshot defasado do GitHub Pages).
+    let primary_err = match fetch_json(APOD_BASIC_LATEST_URL) {
+        Ok(json) => {
+            if let Some(meta) = parse_apod_basic_value(&json) {
+                return Ok(meta);
+            }
+            Some("Não foi possível interpretar o APOD mais recente de apod-basic.".to_string())
+        }
+        Err(err) => Some(err),
+    };
+
     if let Ok(json) = fetch_json(SNAPSHOT_URL) {
         if let Some(meta) = parse_snapshot_value(&json) {
             return Ok(meta);
         }
     }
-    let json = fetch_json(APOD_BASIC_LATEST_URL)?;
-    parse_apod_basic_value(&json)
-        .ok_or_else(|| "Não foi possível interpretar o APOD mais recente.".to_string())
+
+    Err(primary_err
+        .unwrap_or_else(|| "Não foi possível interpretar o APOD mais recente.".to_string()))
 }
 
 /// Modo silencioso executado por `DailyAstra.exe --sync-daily` (sem iniciar WebView2/Tauri).
@@ -157,15 +181,17 @@ pub fn run_daily_sync() -> Result<(), String> {
 
     let entry = fetch_latest_apod()?;
 
-    if policy.last_applied_date.as_deref() == Some(entry.date.as_str()) {
-        return Ok(());
-    }
-    if entry.media_type == "video" && policy.skip_videos {
+    let reference_date = policy
+        .last_synced_date
+        .as_deref()
+        .or(policy.last_applied_date.as_deref());
+
+    if should_skip_entry(reference_date, &entry, policy.skip_videos) {
         return Ok(());
     }
 
     let request = WallpaperApplyRequest {
-        date: entry.date,
+        date: entry.date.clone(),
         title: entry.title,
         image_url: entry.url,
         hd_url: entry.hd_url,
@@ -173,6 +199,49 @@ pub fn run_daily_sync() -> Result<(), String> {
         media_type: entry.media_type,
     };
 
-    let _ = apply_wallpaper_entry(&dir, &mut policy, &request)?;
+    let response = apply_wallpaper_entry(&dir, &mut policy, &request)?;
+    if response.ok {
+        policy.last_synced_date = Some(entry.date);
+        save_policy(&dir, &mut policy)?;
+    }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample(date: &str, media_type: &str) -> ApodMetadata {
+        ApodMetadata {
+            date: date.to_string(),
+            title: "Sample".to_string(),
+            url: "https://science.nasa.gov/sample.jpg".to_string(),
+            hd_url: None,
+            media_type: media_type.to_string(),
+        }
+    }
+
+    #[test]
+    fn skips_same_or_older_date_to_prevent_regression() {
+        assert!(should_skip_entry(Some("2026-12-28"), &sample("2026-12-28", "image"), true));
+        assert!(should_skip_entry(Some("2026-12-28"), &sample("2026-12-27", "image"), true));
+        assert!(!should_skip_entry(Some("2026-12-27"), &sample("2026-12-28", "image"), true));
+        assert!(!should_skip_entry(None, &sample("2026-12-28", "image"), true));
+    }
+
+    #[test]
+    fn respects_skip_videos_flag() {
+        assert!(should_skip_entry(Some("2026-12-27"), &sample("2026-12-28", "video"), true));
+        assert!(!should_skip_entry(Some("2026-12-27"), &sample("2026-12-28", "video"), false));
+    }
+
+    #[test]
+    fn manual_regression_keeps_last_synced_date_blocking_same_day_sync() {
+        // Simula usuário que regrediu manualmente para 2026-12-20 enquanto 2026-12-28 já foi sincronizado.
+        let last_synced = Some("2026-12-28");
+        let last_applied = Some("2026-12-20");
+        let ref_date = last_synced.or(last_applied);
+        assert!(should_skip_entry(ref_date, &sample("2026-12-28", "image"), true));
+        assert!(!should_skip_entry(ref_date, &sample("2026-12-29", "image"), true));
+    }
 }

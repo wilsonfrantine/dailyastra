@@ -2,6 +2,7 @@ import './styles/main.css';
 import { Lightbox } from './components/lightbox';
 import { renderNavbar } from './components/navbar';
 import { showToast } from './components/toast';
+import { getLocale, subscribeLocale, t } from './i18n';
 import {
   defaultPlatformBridge,
   maybeRunDailyWallpaperAutoSync,
@@ -29,8 +30,17 @@ mainEl.className = 'main-content';
 
 const footerEl = document.createElement('footer');
 footerEl.className = 'footer';
-footerEl.innerHTML =
-  'DailyAstra · Imagens da <a href="https://apod.nasa.gov/apod/astropix.html" target="_blank" rel="noopener noreferrer">NASA</a>';
+
+function syncFooter(): void {
+  footerEl.innerHTML = `DailyAstra · ${t().footer.imagesBy} <a href="https://apod.nasa.gov/apod/astropix.html" target="_blank" rel="noopener noreferrer">NASA</a>`;
+}
+
+document.documentElement.lang = getLocale();
+syncFooter();
+subscribeLocale(() => {
+  syncFooter();
+  void syncNavbar();
+});
 
 shell.append(navbarEl, mainEl, footerEl);
 appRoot.appendChild(shell);
@@ -76,7 +86,7 @@ async function renderCurrentRoute(): Promise<void> {
       await renderWallpaperView(ctx, route.date);
       break;
     case 'favorites':
-      renderFavoritesView(ctx);
+      renderFavoritesView(ctx, route.tab);
       break;
     case 'settings':
       renderSettingsView(ctx);

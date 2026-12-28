@@ -1,11 +1,14 @@
 import { icon } from '../components/icons';
 import { showToast } from '../components/toast';
+import { formatDateForLocale, getLocale, t } from '../i18n';
 import { navigateTo } from '../router';
-import { translateApodEntry } from '../services/translate';
+import {
+  translateApodEntry,
+  type TranslatedApodText,
+} from '../services/translate';
 import { ApodError, type ApodLoadResult } from '../types/apod';
 import {
   APOD_MIN_DATE,
-  formatDatePtBr,
   getOfficialApodPageUrl,
   getTodayApodDate,
   shiftApodDate,
@@ -36,25 +39,23 @@ function renderErrorState(
   error: unknown,
   onRetry: () => void,
 ): void {
-  const message =
-    error instanceof ApodError
-      ? error.message
-      : 'Não conseguimos abrir a foto agora. Verifique sua conexão e tente novamente.';
+  const msg = t().home;
+  const message = error instanceof ApodError ? error.message : msg.errorDefault;
   const officialUrl =
     error instanceof ApodError ? error.officialUrl : getOfficialApodPageUrl();
 
   container.innerHTML = `
     <div class="empty-state">
       <div class="empty-icon">${icon('sparkles', 22)}</div>
-      <h2>Um instante</h2>
+      <h2>${escapeHtml(msg.errorTitle)}</h2>
       <p>${escapeHtml(message)}</p>
       <div class="editorial-actions" style="justify-content: center; margin-bottom: 0;">
         <button type="button" class="btn btn-primary" data-action="retry">
-          Tentar novamente
+          ${escapeHtml(msg.retry)}
         </button>
         <a class="btn" href="${escapeHtml(officialUrl)}" target="_blank" rel="noopener noreferrer">
           ${icon('external', 15)}
-          <span>Abrir na página da NASA</span>
+          <span>${escapeHtml(msg.openOnNasa)}</span>
         </a>
       </div>
     </div>
@@ -65,7 +66,40 @@ function renderErrorState(
     ?.addEventListener('click', onRetry);
 }
 
-function renderArtworkStage(result: ApodLoadResult): string {
+function renderStageDock(opts: {
+  isFav: boolean;
+  canDownload: boolean;
+  canExpand: boolean;
+}): string {
+  const msg = t().home;
+  const { isFav, canDownload, canExpand } = opts;
+  return `
+    <div class="stage-dock" role="toolbar" aria-label="${escapeHtml(msg.imageActions)}">
+      <button type="button" class="stage-dock-btn" data-action="wallpaper" title="${escapeHtml(msg.useAsWallpaper)}" aria-label="${escapeHtml(msg.useAsWallpaper)}">
+        ${icon('frame', 16)}
+      </button>
+      <button type="button" class="stage-dock-btn ${isFav ? 'is-active' : ''}" data-action="favorite" title="${escapeHtml(isFav ? msg.removeFavorite : msg.saveFavorite)}" aria-label="${escapeHtml(isFav ? msg.savedFavorite : msg.saveFavorite)}" aria-pressed="${isFav ? 'true' : 'false'}">
+        ${icon(isFav ? 'starFilled' : 'star', 16)}
+      </button>
+      ${
+        canDownload
+          ? `<button type="button" class="stage-dock-btn" data-action="download" title="${escapeHtml(msg.downloadPhoto)}" aria-label="${escapeHtml(msg.downloadPhoto)}">${icon('download', 16)}</button>`
+          : ''
+      }
+      ${
+        canExpand
+          ? `<button type="button" class="stage-dock-btn" data-action="open-lightbox" title="${escapeHtml(msg.viewFullscreen)}" aria-label="${escapeHtml(msg.viewFullscreen)}">${icon('expand', 16)}</button>`
+          : ''
+      }
+    </div>
+  `;
+}
+
+function renderArtworkStage(
+  result: ApodLoadResult,
+  opts: { isFav: boolean; canDownload: boolean },
+): string {
+  const msg = t().home;
   const { entry } = result;
   const safeUrl = sanitizeHttpUrl(entry.url);
   const safeThumb = sanitizeHttpUrl(entry.thumbnail_url);
@@ -93,14 +127,19 @@ function renderArtworkStage(result: ApodLoadResult): string {
               : ''
           }
           <p class="muted-text" style="margin-bottom: 1rem;">
-            A publicação deste dia é um vídeo.
+            ${escapeHtml(msg.videoNotice)}
           </p>
           ${
             safeUrl
-              ? `<a class="btn btn-primary" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">${icon('external', 15)}<span>Assistir vídeo</span></a>`
+              ? `<a class="btn btn-primary" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">${icon('external', 15)}<span>${escapeHtml(msg.watchVideo)}</span></a>`
               : ''
           }
         </div>
+        ${renderStageDock({
+          isFav: opts.isFav,
+          canDownload: false,
+          canExpand: Boolean(safeThumb),
+        })}
       </div>
     `;
   }
@@ -111,12 +150,13 @@ function renderArtworkStage(result: ApodLoadResult): string {
         safeUrl
           ? `
             <img src="${escapeHtml(safeUrl)}" alt="${escapeHtml(entry.title)}" data-action="open-lightbox" loading="eager" />
-            <button type="button" class="stage-expand-btn" data-action="open-lightbox" aria-label="Ver em tela cheia">
-              ${icon('expand', 14)}
-              <span>Ampliar</span>
-            </button>
+            ${renderStageDock({
+              isFav: opts.isFav,
+              canDownload: opts.canDownload,
+              canExpand: true,
+            })}
           `
-          : '<div class="empty-state"><p>Imagem indisponível neste momento.</p></div>'
+          : `<div class="empty-state"><p>${escapeHtml(msg.imageUnavailable)}</p></div>`
       }
     </div>
   `;
@@ -127,24 +167,33 @@ export async function renderHomeView(
   requestedDate?: string,
 ): Promise<void> {
   const today = getTodayApodDate();
+  let renderSeq = 0;
 
   const renderContent = async (opts?: {
     date?: string;
     forceRefresh?: boolean;
     random?: boolean;
   }) => {
+    const seq = ++renderSeq;
     renderLoadingSkeleton(ctx.container);
     let result: ApodLoadResult;
     try {
       result = await ctx.apodService.loadApod(opts);
     } catch (error) {
+      if (seq !== renderSeq) return;
       renderErrorState(ctx.container, error, () => {
         void renderContent({ date: opts?.date, forceRefresh: true });
       });
       return;
     }
 
+    if (seq !== renderSeq) return;
+
+    const locale = getLocale();
+    const msg = t().home;
+    const shouldTranslate = locale === 'pt-BR';
     const { entry } = result;
+    const formattedDate = formatDateForLocale(entry.date, locale);
     const isFav = ctx.storage.isFavorite(entry.date);
     const prevDate = shiftApodDate(entry.date, -1, today);
     const nextDate = shiftApodDate(entry.date, 1, today);
@@ -157,9 +206,18 @@ export async function renderHomeView(
         <div class="notice warning">
           <span>${escapeHtml(result.warning)}</span>
           <a class="btn btn-sm" href="${escapeHtml(officialUrl)}" target="_blank" rel="noopener noreferrer">
-            Ver na NASA
+            ${escapeHtml(msg.viewOnNasa)}
           </a>
         </div>
+      `
+      : '';
+
+    const translateBtnHtml = shouldTranslate
+      ? `
+        <button type="button" class="btn btn-ghost btn-sm" data-action="translate" hidden>
+          ${icon('globe', 15)}
+          <span>${escapeHtml(msg.viewOriginal)}</span>
+        </button>
       `
       : '';
 
@@ -167,12 +225,12 @@ export async function renderHomeView(
       ${warningNotice}
       <div class="date-bar">
         <div class="date-stepper">
-          <button type="button" class="icon-btn" data-action="prev" aria-label="Dia anterior" title="Dia anterior" ${prevDate ? '' : 'disabled'}>
+          <button type="button" class="icon-btn" data-action="prev" aria-label="${escapeHtml(msg.prevDay)}" title="${escapeHtml(msg.prevDay)}" ${prevDate ? '' : 'disabled'}>
             ${icon('chevronLeft', 18)}
           </button>
-          <button type="button" class="date-picker-wrap" data-action="open-calendar" title="Abrir calendário" aria-label="Escolher data">
+          <button type="button" class="date-picker-wrap" data-action="open-calendar" title="${escapeHtml(msg.openCalendar)}" aria-label="${escapeHtml(msg.pickDate)}">
             ${icon('calendar', 14)}
-            <span>${escapeHtml(formatDatePtBr(entry.date))}</span>
+            <span>${escapeHtml(formattedDate)}</span>
             <input
               type="date"
               class="date-input-subtle"
@@ -184,60 +242,41 @@ export async function renderHomeView(
               data-action="pick-date"
             />
           </button>
-          <button type="button" class="icon-btn" data-action="next" aria-label="Próximo dia" title="Próximo dia" ${nextDate ? '' : 'disabled'}>
+          <button type="button" class="icon-btn" data-action="next" aria-label="${escapeHtml(msg.nextDay)}" title="${escapeHtml(msg.nextDay)}" ${nextDate ? '' : 'disabled'}>
             ${icon('chevronRight', 18)}
           </button>
         </div>
         <div class="date-bar-right">
           <button type="button" class="btn btn-ghost btn-sm" data-action="random">
             ${icon('shuffle', 14)}
-            <span>Surpreender</span>
+            <span>${escapeHtml(msg.surprise)}</span>
           </button>
           ${
             isTodayEntry
               ? ''
-              : '<button type="button" class="btn btn-ghost btn-sm" data-action="today">Hoje</button>'
+              : `<button type="button" class="btn btn-ghost btn-sm" data-action="today">${escapeHtml(msg.today)}</button>`
           }
         </div>
       </div>
 
-      ${renderArtworkStage(result)}
+      ${renderArtworkStage(result, {
+        isFav,
+        canDownload: Boolean(downloadUrl && entry.media_type === 'image'),
+      })}
 
       <article class="editorial-column">
-        <span class="eyebrow">${escapeHtml(formatDatePtBr(entry.date))}</span>
-        <h1 class="editorial-title">${escapeHtml(entry.title)}</h1>
-
-        <div class="editorial-actions">
-          <button type="button" class="btn btn-primary" data-action="wallpaper">
-            ${icon('frame', 16)}
-            <span>Usar como papel de parede</span>
-          </button>
-          <button type="button" class="btn ${isFav ? 'btn-accent' : ''}" data-action="favorite">
-            ${icon(isFav ? 'starFilled' : 'star', 16)}
-            <span>${isFav ? 'Salvo' : 'Salvar'}</span>
-          </button>
-          ${
-            entry.media_type === 'image' || entry.thumbnail_url
-              ? `<button type="button" class="btn btn-ghost" data-action="open-lightbox">${icon('expand', 15)}<span>Tela cheia</span></button>`
-              : ''
-          }
-          ${
-            downloadUrl && entry.media_type === 'image'
-              ? `<button type="button" class="btn btn-ghost" data-action="download">${icon('download', 15)}<span>Baixar foto</span></button>`
-              : ''
-          }
-          <button type="button" class="btn btn-ghost" data-action="translate" title="Traduzir para português">
-            ${icon('globe', 15)}
-            <span>Traduzir</span>
-          </button>
+        <div class="editorial-head">
+          <span class="eyebrow">${escapeHtml(formattedDate)}</span>
+          ${translateBtnHtml}
         </div>
+        <h1 class="editorial-title">${escapeHtml(entry.title)}</h1>
 
         <p class="editorial-body" data-role="explanation">${escapeHtml(entry.explanation)}</p>
 
         <div class="editorial-meta">
-          <span>${escapeHtml(entry.copyright ?? 'NASA / Domínio público')}</span>
+          <span>${escapeHtml(entry.copyright ?? msg.publicDomain)}</span>
           <a href="${escapeHtml(officialUrl)}" target="_blank" rel="noopener noreferrer">
-            <span>Ver na página da NASA</span>
+            <span>${escapeHtml(msg.viewOnNasaPage)}</span>
             ${icon('external', 13)}
           </a>
         </div>
@@ -332,29 +371,38 @@ export async function renderHomeView(
         });
       });
 
+    const setFavoriteBtnState = (btn: HTMLButtonElement, active: boolean) => {
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      btn.setAttribute(
+        'aria-label',
+        active ? msg.savedFavorite : msg.saveFavorite,
+      );
+      btn.title = active ? msg.removeFavorite : msg.saveFavorite;
+      btn.innerHTML = icon(active ? 'starFilled' : 'star', 16);
+    };
+
     ctx.container
       .querySelector<HTMLButtonElement>('[data-action="favorite"]')
       ?.addEventListener('click', (event) => {
         const nowFav = ctx.storage.toggleFavorite(entry);
         const btn = event.currentTarget as HTMLButtonElement;
-        btn.classList.toggle('btn-accent', nowFav);
-        btn.innerHTML = `${icon(nowFav ? 'starFilled' : 'star', 16)}<span>${nowFav ? 'Salvo' : 'Salvar'}</span>`;
+        setFavoriteBtnState(btn, nowFav);
         void ctx.bridge.syncFavorites(
           ctx.storage.getFavorites().map((item) => item.entry.date),
         );
         ctx.onStateChange();
         showToast(
-          nowFav ? 'Foto guardada nos seus favoritos.' : 'Foto removida dos favoritos.',
+          nowFav ? msg.favoriteAdded : msg.favoriteRemoved,
           nowFav
             ? { kind: 'success' }
             : {
                 kind: 'info',
                 action: {
-                  label: 'Desfazer',
+                  label: msg.undo,
                   onClick: () => {
                     ctx.storage.toggleFavorite(entry);
-                    btn.classList.add('btn-accent');
-                    btn.innerHTML = `${icon('starFilled', 16)}<span>Salvo</span>`;
+                    setFavoriteBtnState(btn, true);
                     void ctx.bridge.syncFavorites(
                       ctx.storage.getFavorites().map((item) => item.entry.date),
                     );
@@ -365,50 +413,85 @@ export async function renderHomeView(
         );
       });
 
-    let showingTranslation = false;
-    let isTranslating = false;
-    const titleEl = ctx.container.querySelector<HTMLElement>('.editorial-title');
-    const explanationEl = ctx.container.querySelector<HTMLElement>(
-      '[data-role="explanation"]',
-    );
-    const translateBtn = ctx.container.querySelector<HTMLButtonElement>(
-      '[data-action="translate"]',
-    );
+    if (shouldTranslate) {
+      let cachedTranslation: TranslatedApodText | null = null;
+      let showingTranslation = false;
+      let isTranslating = false;
+      const titleEl = ctx.container.querySelector<HTMLElement>('.editorial-title');
+      const explanationEl = ctx.container.querySelector<HTMLElement>(
+        '[data-role="explanation"]',
+      );
+      const translateBtn = ctx.container.querySelector<HTMLButtonElement>(
+        '[data-action="translate"]',
+      );
 
-    translateBtn?.addEventListener('click', async () => {
-      if (isTranslating || !titleEl || !explanationEl) return;
+      const updateTranslateToggle = (mode: 'original' | 'translated' | 'loading' | 'retry') => {
+        if (!translateBtn) return;
+        translateBtn.hidden = false;
+        translateBtn.disabled = mode === 'loading';
+        if (mode === 'loading') {
+          translateBtn.classList.remove('btn-accent');
+          translateBtn.innerHTML = `${icon('globe', 15)}<span>${escapeHtml(msg.translating)}</span>`;
+        } else if (mode === 'translated') {
+          translateBtn.classList.remove('btn-accent');
+          translateBtn.innerHTML = `${icon('globe', 15)}<span>${escapeHtml(msg.viewOriginal)}</span>`;
+        } else if (mode === 'retry') {
+          translateBtn.classList.remove('btn-accent');
+          translateBtn.innerHTML = `${icon('globe', 15)}<span>${escapeHtml(msg.translateRetry)}</span>`;
+        } else {
+          translateBtn.classList.remove('btn-accent');
+          translateBtn.innerHTML = `${icon('globe', 15)}<span>${escapeHtml(msg.viewInPortuguese)}</span>`;
+        }
+      };
 
-      if (showingTranslation) {
-        titleEl.textContent = entry.title;
-        explanationEl.textContent = entry.explanation;
-        showingTranslation = false;
-        translateBtn.classList.remove('btn-accent');
-        translateBtn.innerHTML = `${icon('globe', 15)}<span>Traduzir</span>`;
-        return;
-      }
+      const runTranslation = async () => {
+        if (isTranslating || !titleEl || !explanationEl) return;
+        if (cachedTranslation) {
+          titleEl.textContent = cachedTranslation.title;
+          explanationEl.textContent = cachedTranslation.explanation;
+          showingTranslation = true;
+          updateTranslateToggle('translated');
+          return;
+        }
 
-      isTranslating = true;
-      translateBtn.disabled = true;
-      translateBtn.innerHTML = `${icon('globe', 15)}<span>Traduzindo...</span>`;
-      try {
-        const translated = await translateApodEntry(
-          entry.date,
-          entry.title,
-          entry.explanation,
-        );
-        titleEl.textContent = translated.title;
-        explanationEl.textContent = translated.explanation;
-        showingTranslation = true;
-        translateBtn.classList.add('btn-accent');
-        translateBtn.innerHTML = `${icon('globe', 15)}<span>Ver original</span>`;
-      } catch {
-        translateBtn.innerHTML = `${icon('globe', 15)}<span>Traduzir</span>`;
-        showToast('Não conseguimos traduzir agora. Tente em instantes.', 'warning');
-      } finally {
-        isTranslating = false;
-        translateBtn.disabled = false;
-      }
-    });
+        isTranslating = true;
+        updateTranslateToggle('loading');
+        try {
+          const translated = await translateApodEntry(
+            entry.date,
+            entry.title,
+            entry.explanation,
+            locale,
+          );
+          if (seq !== renderSeq || !titleEl.isConnected) return;
+          cachedTranslation = translated;
+          titleEl.textContent = translated.title;
+          explanationEl.textContent = translated.explanation;
+          showingTranslation = true;
+          updateTranslateToggle('translated');
+        } catch {
+          if (seq !== renderSeq || !titleEl.isConnected) return;
+          showingTranslation = false;
+          updateTranslateToggle('retry');
+        } finally {
+          isTranslating = false;
+        }
+      };
+
+      translateBtn?.addEventListener('click', () => {
+        if (isTranslating || !titleEl || !explanationEl) return;
+        if (showingTranslation) {
+          titleEl.textContent = entry.title;
+          explanationEl.textContent = entry.explanation;
+          showingTranslation = false;
+          updateTranslateToggle('original');
+          return;
+        }
+        void runTranslation();
+      });
+
+      void runTranslation();
+    }
   };
 
   await renderContent({ date: requestedDate });
